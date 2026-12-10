@@ -52,8 +52,20 @@
 3.  Android App
 4.  iPhone App
 
+6.1 app specs
+
+Phone apps
+
 - Both the android and iphone apps would show a live notification which would be triggered by the backend
 - it'll show a 5s countdown before the user would have to take out their phone to point it at the stage
 - when user opens app, a nice animation would continue the countdown.
 - they'd see the phone's camera feed. at the bottom center of which would be a press here subtle animation
-- while keeping the finger on the screen, they'd
+- while keeping the finger on the screen, they'd be recording. an animation counding down 10s would play on the screen
+  desktop app
+- would show user videos
+- would show a master timeline to filter the user videos by
+- would offer the ability to sort the user videos
+- would automatically get rid of offensive content via AI
+- the desktop app would have a couple different views
+- one video editor like, which would show the main timeline, on top of which would sit the user videos as thumbnails
+- another which would show the folder of videos
