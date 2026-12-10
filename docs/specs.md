@@ -42,3 +42,18 @@
   - Buffer Demonstration: A trigger sent from the master panel that arrives with different simulated delays on 3 phones, yet displays the notification simultaneously at the exact same second.
   - Simulation of batch distribution (e.g., 30,000 opted-in users) and asynchronous uploads.
 - Presentation Material: A short video/infographic (optionally AI-generated) visually illustrating how the experience works at a real festival and the final output for organizers.
+
+6. app
+
+- We see it as a shared codebase between four comparatively independent apps:
+
+1.  Backend - sends notifications, synchronizes UIs, ingests concert/festival schedule, generates timeline
+2.  Mac App - main timeline: shows user videos to the editor
+3.  Android App
+4.  iPhone App
+
+- Both the android and iphone apps would show a live notification which would be triggered by the backend
+- it'll show a 5s countdown before the user would have to take out their phone to point it at the stage
+- when user opens app, a nice animation would continue the countdown.
+- they'd see the phone's camera feed. at the bottom center of which would be a press here subtle animation
+- while keeping the finger on the screen, they'd
