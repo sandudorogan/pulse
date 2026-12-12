@@ -61,9 +61,7 @@ export default function ClipViewer() {
       testID={`clip-${current}`}
       style={[s.screen, { transform: [{ translateY: dismiss }] }]}
     >
-      <Animated.View style={[s.screen, { transform: [{ translateY: offset }] }]}>
-        {focused && <Playback key={current} uri={timeline[index]?.fileUri} />}
-      </Animated.View>
+      {focused && <Playback key={current} uri={timeline[index]?.fileUri} offset={offset} />}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close video"
@@ -78,7 +76,7 @@ export default function ClipViewer() {
   );
 }
 
-function Playback({ uri }: { uri?: string }) {
+function Playback({ uri, offset }: { uri?: string; offset: Animated.Value }) {
   const { bottom } = useSafeAreaInsets();
   const player = useVideoPlayer(uri ?? null, p => p.play());
   const { status } = useEvent(player, 'statusChange', { status: player.status });
@@ -103,14 +101,16 @@ function Playback({ uri }: { uri?: string }) {
 
   return (
     <>
-      <VideoView style={s.screen} player={player} nativeControls contentFit="contain" />
+      <Animated.View style={[s.screen, { transform: [{ translateY: offset }] }]}>
+        <VideoView style={s.screen} player={player} nativeControls contentFit="contain" />
+      </Animated.View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Share video"
         onPress={share}
         style={({ pressed }) => [styles.share, { bottom: bottom + space.md }, pressed && styles.pressed]}
       >
-        <Svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke={color.accentText}
+        <Svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke={color.text}
           strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
           <Path d="M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
         </Svg>
@@ -125,8 +125,8 @@ const styles = StyleSheet.create({
     backgroundColor: color.surface, alignItems: 'center', justifyContent: 'center',
   },
   share: {
-    position: 'absolute', right: space.md, width: 64, height: 64, borderRadius: radius.pill,
-    backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', right: space.md, width: 64, height: 64,
+    alignItems: 'center', justifyContent: 'center',
   },
   pressed: { opacity: 0.8 },
   error: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg },
