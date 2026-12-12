@@ -2,11 +2,13 @@
 import type { TimeResponse } from '@pulse/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { request } from './api';
+import wordmark from './assets/nibiru-logo.svg';
 
 const KEY_STORE = 'pulse-key';
 
-export const control = 'rounded-lg border border-line bg-panel px-3 py-2';
-export const heading = 'mb-3 text-xs font-semibold uppercase tracking-widest text-muted';
+export const control = 'rounded-full border border-line bg-panel px-4 py-2';
+export const card = 'rounded-2xl border border-line bg-panel';
+export const heading = 'mb-3 text-sm font-bold uppercase tracking-widest text-muted';
 
 export function useAccessKey() {
   const [key, setKey] = useState(() => localStorage.getItem(KEY_STORE) ?? '');
@@ -46,10 +48,13 @@ export function Shell(props: {
 }) {
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="flex flex-wrap items-center gap-4 border-b border-line bg-panel px-5 py-3">
-        <h1 className="font-semibold">Festival Pulse · {props.title}</h1>
+      <header className="sticky top-0 z-10 flex min-h-16 flex-wrap items-center gap-4 border-b border-line bg-base/72 px-5 py-2 backdrop-blur-xl backdrop-saturate-[1.8] lg:px-12">
+        <img src={wordmark} alt="NIBIRU" className="h-6" />
+        <h1 className="text-sm font-bold uppercase tracking-wider">
+          <span className="text-accent">Pulse</span> · {props.title}
+        </h1>
         <input
-          className="ml-auto w-40 rounded-md border border-line bg-base px-2 py-1 text-sm"
+          className={`${control} ml-auto w-40 text-sm`}
           type="password"
           placeholder="Access key"
           aria-label="Access key"
@@ -57,12 +62,12 @@ export function Shell(props: {
           onChange={(e) => props.onKey(e.target.value.trim())}
         />
         <span className="tabular-nums text-muted">{clock(props.now)}</span>
-        <span className={props.live ? 'font-semibold text-live' : 'text-muted'}>
+        <span className={props.live ? 'font-bold text-live' : 'text-muted'}>
           ● {props.live ? 'Live' : 'Offline'}
         </span>
       </header>
       {props.error && (
-        <p role="alert" className="border-b border-line px-5 py-2 text-accent">{props.error}</p>
+        <p role="alert" className="border-b border-line px-5 py-2 text-danger lg:px-12">{props.error}</p>
       )}
       {props.children}
     </div>

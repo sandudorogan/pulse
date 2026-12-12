@@ -4,7 +4,7 @@ import { clock } from '../ui';
 const STATUS: Record<ClipStatus, { label: string; tone: string }> = {
   uploaded: { label: '', tone: '' },
   kept: { label: 'Kept', tone: 'bg-live text-base' },
-  rejected: { label: 'Rejected', tone: 'bg-accent text-base' },
+  rejected: { label: 'Rejected', tone: 'bg-danger text-base' },
   review: { label: 'Review', tone: 'bg-warn text-base' },
 };
 
@@ -23,7 +23,7 @@ export function ClipGrid(props: {
         return (
           <li
             key={clip.id}
-            className={`relative overflow-hidden rounded-lg border bg-panel ${
+            className={`relative overflow-hidden rounded-xl border bg-panel ${
               props.focused === clip.id ? 'border-accent' : 'border-line'
             }`}
           >
@@ -47,13 +47,13 @@ export function ClipGrid(props: {
             </button>
             <input
               type="checkbox"
-              className="absolute left-2 top-2 size-4"
+              className="absolute left-2 top-2 size-4 accent-accent"
               aria-label={`Select clip from ${clock(clip.recordedAt)}`}
               checked={props.checked.has(clip.id)}
               onChange={() => props.onCheck(clip.id)}
             />
             {status.label && (
-              <span className={`absolute right-2 top-2 rounded-full px-2 text-xs font-semibold ${status.tone}`}>
+              <span className={`absolute right-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${status.tone}`}>
                 {status.label}
               </span>
             )}

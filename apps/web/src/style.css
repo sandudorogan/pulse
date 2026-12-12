@@ -1,18 +1,23 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
 
-/* Colours taken from the desktop mockups (master panel and editor). */
+/* docs/design-spec.md, section 10.1. */
 @theme {
-  --color-base: #15131c;
-  --color-panel: #1e1b29;
-  --color-line: #2e2a3d;
-  --color-ink: #efedf7;
-  --color-muted: #938ead;
-  --color-accent: #ff6a5e;
-  --color-live: #3ddc84;
-  --color-warn: #ffad5c;
-  --color-clip: #45c4a8;
-  --color-slot: #352a63;
-  --color-slot-line: #5b48ad;
+  --color-base: #000000;
+  --color-panel: #111111;
+  --color-surface-2: #1a1a1a;
+  --color-line: #242424;
+  --color-ink: #ffffff;
+  --color-muted: #999999;
+  --color-accent: #ffa0d1;
+  --color-live: #74ca3b;
+  --color-warn: #ddbb63;
+  --color-gold: #ddbb63;
+  --color-danger: #ff6a6a;
+  --color-clip: #bce7ff;
+  --color-slot: #2b243b;
+  --color-slot-line: #c1a5fc;
+  --font-sans: 'Helvetica Now Display', 'Inter Variable', 'Helvetica Neue', Arial, sans-serif;
 }
 
 :root {
@@ -22,4 +27,28 @@
 body {
   background: var(--color-base);
   color: var(--color-ink);
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  button,
+  select {
+    transition:
+      transform 150ms,
+      opacity 150ms,
+      border-color 150ms;
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.98);
+  }
+
+  option {
+    background: var(--color-panel);
+    color: var(--color-ink);
+  }
 }

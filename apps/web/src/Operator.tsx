@@ -6,7 +6,7 @@ import {
 } from '@pulse/shared';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { panelSocket, request } from './api';
-import { clock, control, heading, Shell, useAccessKey, useServerNow } from './ui';
+import { card, clock, control, heading, Shell, useAccessKey, useServerNow } from './ui';
 
 const DEFAULT_STAGES = ['Main Stage', 'Secondary Stage'];
 const LEADS = [5, LEAD_SECONDS, 30, 60];
@@ -157,11 +157,11 @@ function Controls(props: {
     <aside className="w-full shrink-0 space-y-3 border-line p-5 md:w-80 md:border-r">
       <h2 className={heading}>Stages</h2>
       {props.stages.map((stage) => (
-        <div key={stage} className="space-y-3 rounded-xl border border-line bg-panel p-4">
-          <h3 className="font-semibold">{stage}</h3>
+        <div key={stage} className={`${card} space-y-3 p-4`}>
+          <h3 className="text-lg font-bold uppercase tracking-tight">{stage}</h3>
           <button
             type="button"
-            className="w-full rounded-lg bg-accent py-2.5 font-semibold text-base disabled:opacity-40"
+            className="h-11 w-full rounded-full bg-accent text-sm font-bold text-base disabled:opacity-50"
             disabled={disabled}
             onClick={() => fire('key', stage)}
           >
@@ -171,7 +171,7 @@ function Controls(props: {
       ))}
       <button
         type="button"
-        className={`${control} w-full font-semibold disabled:opacity-40`}
+        className="h-11 w-full rounded-full border border-ink/60 text-sm font-bold disabled:opacity-50"
         disabled={disabled}
         onClick={() => fire('random', 'All areas')}
       >
@@ -198,11 +198,11 @@ function Controls(props: {
 
 const Kind = ({ kind }: { kind: PromptKind }) => (
   <span
-    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-      kind === 'key' ? 'bg-accent text-base' : 'bg-line text-ink'
+    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+      kind === 'key' ? 'border-accent bg-accent text-base' : 'border-ink/60 text-ink'
     }`}
   >
-    {kind === 'key' ? 'Key' : 'Rand'}
+    {kind === 'key' ? 'Key' : 'Random'}
   </span>
 );
 
@@ -234,14 +234,14 @@ function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: numb
       </h2>
       <div className="grid grid-cols-3 gap-3">
         {([['Notified', counts.sent], ['Opened', opened], ['Uploaded', counts.clips]] as const).map(([name, value]) => (
-          <div key={name} className="rounded-xl border border-line bg-panel p-4">
-            <p className="text-3xl font-bold tabular-nums">{value.toLocaleString('en-US')}</p>
+          <div key={name} className={`${card} p-4`}>
+            <p className="text-3xl font-extrabold tabular-nums">{value.toLocaleString('en-US')}</p>
             <p className="text-sm text-muted">{name}</p>
           </div>
         ))}
       </div>
       <h2 className={`${heading} mt-5`}>Delivery</h2>
-      <dl className="rounded-xl border border-line bg-panel px-4 py-1">
+      <dl className={`${card} px-4 py-1`}>
         <Row label="Opted in">
           {enrolled.length} · {enrolled.filter((d) => d.connected).length} connected
         </Row>
@@ -269,7 +269,7 @@ function Delay({ accessKey, device, onError }: { accessKey: string; device: Devi
     <input
       // Remount when the server's value changes, so the field shows it.
       key={device.simDelayMs}
-      className="w-16 rounded-md border border-line bg-base px-2 py-1"
+      className="w-16 rounded-xl border border-line bg-base px-2 py-1"
       type="number"
       min={0}
       max={10}
@@ -319,6 +319,7 @@ function Phones(props: {
                 <td className="py-2 pr-4">
                   <input
                     type="checkbox"
+                    className="accent-accent"
                     aria-label={`Send to ${d.name}`}
                     disabled={!d.joined}
                     checked={d.joined && !props.skipped.has(d.id)}

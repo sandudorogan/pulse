@@ -224,6 +224,7 @@ export function Editor() {
             view={view}
             stages={stage ? [stage] : stages}
             slots={nightSlots}
+            prompts={nightPrompts}
             segments={nightSegments}
             clips={scoped}
             playhead={playhead}
@@ -289,7 +290,7 @@ export function Editor() {
         <span className="mr-auto text-muted">{picked.length} selected</span>
         <button
           type="button"
-          className="rounded-lg bg-live px-4 py-2 font-semibold text-base disabled:opacity-40"
+          className="h-11 rounded-full bg-live px-6 text-sm font-bold text-base disabled:opacity-50"
           disabled={!picked.length}
           onClick={() => mark('kept')}
         >
@@ -297,7 +298,7 @@ export function Editor() {
         </button>
         <button
           type="button"
-          className="rounded-lg bg-accent px-4 py-2 font-semibold text-base disabled:opacity-40"
+          className="h-11 rounded-full border border-danger px-6 text-sm font-bold text-danger disabled:opacity-50"
           disabled={!picked.length}
           onClick={() => mark('rejected')}
         >

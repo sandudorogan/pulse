@@ -13,7 +13,7 @@ export interface Seek {
 
 function Screen({ title, badge, children }: { title: string; badge?: ReactNode; children: ReactNode }) {
   return (
-    <figure className="min-w-0 overflow-hidden rounded-xl border border-line bg-panel">
+    <figure className="min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
       <figcaption className="flex items-center justify-between gap-3 px-3 py-2 text-xs font-semibold uppercase tracking-widest text-muted">
         {title}
         {badge}
@@ -71,7 +71,7 @@ export function MasterMonitor(props: {
       title="Master feed"
       badge={
         ready && (
-          <button type="button" onClick={goLive} className={receiving ? 'text-accent' : 'text-muted'}>
+          <button type="button" onClick={goLive} className={receiving ? 'text-danger' : 'text-muted'}>
             {receiving ? '● LIVE' : 'Go to end'}
           </button>
         )

@@ -1,6 +1,6 @@
 // Schedule per stage, camera footage and clip density on one time axis.
 // A click moves the playhead; a drag selects a stretch of time.
-import type { Clip, ScheduleSlot, Segment } from '@pulse/shared';
+import type { Clip, Prompt, ScheduleSlot, Segment } from '@pulse/shared';
 import { useRef, useState, type ReactNode } from 'react';
 import { countBins, hourMinute, ticks, type Range } from './time';
 
@@ -13,6 +13,7 @@ export function Timeline(props: {
   slots: ScheduleSlot[];
   segments: Segment[];
   clips: Clip[];
+  prompts: Prompt[];
   playhead: number | null;
   selection: Range | null;
   onSeek: (time: number) => void;
@@ -38,7 +39,7 @@ export function Timeline(props: {
   const labels = [...props.stages, 'Master', 'Clips'];
 
   return (
-    <section className="rounded-xl border border-line bg-panel p-3">
+    <section className="rounded-2xl border border-line bg-panel p-3">
       <div className="flex gap-3">
         <div className="w-28 shrink-0 pt-6 text-xs text-muted">
           {labels.map((name) => <p key={name} className="h-9 truncate leading-9" title={name}>{name}</p>)}
@@ -78,7 +79,7 @@ export function Timeline(props: {
               {props.slots.filter((s) => s.stage === stage).map((s) => (
                 <div
                   key={s.id}
-                  className="absolute inset-y-1 truncate rounded-md border border-slot-line bg-slot px-2 text-xs leading-6"
+                  className="absolute inset-y-1 truncate rounded-lg border border-slot-line bg-slot px-2 text-xs leading-6"
                   style={{ left: left(s.startsAt), width: width(s.startsAt, s.endsAt) }}
                   title={`${s.artist} · ${hourMinute(s.startsAt)}–${hourMinute(s.endsAt)}`}
                 >
@@ -92,7 +93,7 @@ export function Timeline(props: {
             {props.segments.map((s) => (
               <div
                 key={s.id}
-                className="absolute inset-y-1 overflow-hidden bg-line"
+                className="absolute inset-y-1 overflow-hidden bg-surface-2"
                 style={{ left: left(s.startedAt), width: width(s.startedAt, s.startedAt + s.durationMs) }}
               >
                 {s.thumbUrl && <img src={s.thumbUrl} alt="" draggable={false} className="h-full w-full object-cover" />}
@@ -109,6 +110,17 @@ export function Timeline(props: {
               ))}
             </div>
           </Track>
+
+          {props.prompts.filter((p) => p.showAt >= view.from && p.showAt <= view.to).map((p) => (
+            <div
+              key={p.promptId}
+              className="absolute inset-y-6 w-0.5 bg-accent"
+              style={{ left: left(p.showAt) }}
+              title={`${p.label} · ${hourMinute(p.showAt)}`}
+            >
+              <span className="absolute -left-[3px] -top-1 size-2 rounded-full bg-accent" />
+            </div>
+          ))}
 
           {selection && (
             <div
