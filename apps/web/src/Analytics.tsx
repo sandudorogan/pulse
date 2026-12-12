@@ -11,7 +11,7 @@ import { card, clock, heading, Shell, useAccessKey, useServerNow } from './ui';
 const BLOCK_MIN = 5;
 
 export function Analytics() {
-  const [key, setKey] = useAccessKey();
+  const key = useAccessKey();
   const now = useServerNow(key);
   const { devices, prompts, clips, live, error } = usePanel(key);
   const [slots, setSlots] = useState<ScheduleSlot[]>([]);
@@ -31,7 +31,7 @@ export function Analytics() {
   const arrived = prompts.reduce((n, p) => n + p.counts.receivedBeforeShowAt, 0);
 
   return (
-    <Shell title="Analytics" accessKey={key} onKey={setKey} now={now} live={live} error={error}>
+    <Shell title="Analytics" now={now} live={live} error={error}>
       <main className="mx-auto w-full max-w-5xl space-y-8 p-6">
         <p className="text-muted">
           What happened so far, in simple numbers. It updates by itself.

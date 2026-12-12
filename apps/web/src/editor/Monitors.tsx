@@ -11,6 +11,42 @@ export interface Seek {
   id: number;
 }
 
+/** Links the two monitors: on, the master feed follows the clip; off, each plays on its own.
+ * Sits between them. Its arrows point both ways when on and are cut when off. */
+export function SyncToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-1 md:pt-11">
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label="Sync master and clip"
+        title={on ? 'Sync on: the master feed follows the clip (S)' : 'Sync off: each monitor plays on its own (S)'}
+        className={`grid size-11 place-items-center rounded-full border ${on ? 'border-accent bg-accent text-base' : 'border-line bg-panel text-muted hover:border-ink hover:text-ink'}`}
+        onClick={() => onChange(!on)}
+      >
+        {/* Sideways between the monitors; up and down when they stack on a phone. */}
+        <svg viewBox="0 0 24 24" className="size-5 rotate-90 md:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M8 3 4 7l4 4" />
+          <path d="m16 21 4-4-4-4" />
+          {on ? (
+            <>
+              <path d="M4 7h16" />
+              <path d="M20 17H4" />
+            </>
+          ) : (
+            <>
+              <path d="M4 7h5M15 7h5" />
+              <path d="M20 17h-5M9 17H4" />
+              <path d="M14 3 10 21" />
+            </>
+          )}
+        </svg>
+      </button>
+      <span className={`text-xs font-semibold uppercase tracking-widest ${on ? 'text-accent' : 'text-muted'}`}>Sync</span>
+    </div>
+  );
+}
+
 /** Where the clip being played is, so the master feed can show the same moment. */
 export interface Follow {
   time: number;
@@ -177,9 +213,9 @@ export function MasterMonitor(props: {
       badge={
         <span className="flex items-center gap-4">
           {props.actions}
-          {ready && (
-            <button type="button" onClick={goLive} className={receiving ? 'text-danger' : 'text-muted'}>
-              {receiving ? '● LIVE' : 'Go to end'}
+          {receiving && (
+            <button type="button" onClick={goLive} className="text-danger" title="Back to the newest stage footage">
+              ● LIVE
             </button>
           )}
         </span>
@@ -237,7 +273,7 @@ function checkNote(clip: Clip | null): string | null {
   return reasons ? `Automatic check · ${reasons}` : null;
 }
 
-export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, onSync, onPlayback }: {
+export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, onPlayback }: {
   clip: Clip | null;
   /** Who filmed the clip. */
   author: string | null;
@@ -249,7 +285,6 @@ export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, o
   sync: boolean;
   /** False when the camera has nothing for the moment this clip was filmed. */
   covered: boolean;
-  onSync: (on: boolean) => void;
   onPlayback: (follow: Follow) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -312,15 +347,6 @@ export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, o
               Download
             </a>
           )}
-          <button
-            type="button"
-            aria-pressed={sync}
-            title="Play the master feed along with the clip"
-            className={`rounded-full border px-3 py-0.5 uppercase ${sync ? 'border-accent bg-accent text-base' : 'border-line'}`}
-            onClick={() => onSync(!sync)}
-          >
-            Sync
-          </button>
         </span>
       }
     >

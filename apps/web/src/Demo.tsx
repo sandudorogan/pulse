@@ -9,7 +9,7 @@ import { card, clock, Shell, useAccessKey, useServerNow } from './ui';
 const HOLD_MS = 2 * 60_000;
 
 export function Demo() {
-  const [key, setKey] = useAccessKey();
+  const key = useAccessKey();
   const now = useServerNow(key);
   const { devices, prompts, clips, live, error } = usePanel(key);
   const last = prompts[0];
@@ -20,9 +20,8 @@ export function Demo() {
   return (
     <Shell
       title="Demo view"
-      // The key box shows only until the key is known, so the projector stays clean.
-      accessKey={key ? undefined : ''}
-      onKey={setKey}
+      // No sign-out on the projector, so the screen stays clean.
+      signOut={false}
       now={now}
       live={live}
       error={error}

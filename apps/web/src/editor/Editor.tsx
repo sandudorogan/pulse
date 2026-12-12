@@ -5,9 +5,9 @@ import type {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { panelSocket, request } from '../api';
 import { clock, control, heading, Shell, useAccessKey, useServerNow } from '../ui';
-import { AddStageVideo } from './AddStageVideo';
+import { AddStageVideo, addSampleStageVideo } from './AddStageVideo';
 import { ClipGrid } from './ClipGrid';
-import { ClipMonitor, MasterMonitor, type Follow, type Seek } from './Monitors';
+import { ClipMonitor, MasterMonitor, SyncToggle, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
 import { clipStage, hourMinute, nightOf, playlistPosition, scaled, windowOf, within, type Range } from './time';
 
@@ -29,7 +29,7 @@ const SOUND_KEY = 'pulse-sound';
 type Sound = 'master' | 'clip';
 
 export function Editor() {
-  const [key, setKey] = useAccessKey();
+  const key = useAccessKey();
   const now = useServerNow(key);
   const [clips, setClips] = useState<Clip[]>([]);
   // Who filmed each clip: the device name the attendee set in the app. Only the editor shows it.
@@ -38,6 +38,7 @@ export function Editor() {
   const [slots, setSlots] = useState<ScheduleSlot[]>([]);
   const [prompts, setPrompts] = useState<PromptDetail[]>([]);
   const [live, setLive] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
 
   const [nightChoice, setNight] = useState('');
@@ -69,11 +70,6 @@ export function Editor() {
 
   const fail = useCallback((e: Error) => setError(e.message), []);
 
-  // <video> and <img> cannot send headers, so the server also reads this cookie.
-  useEffect(() => {
-    document.cookie = `pulse_key=${encodeURIComponent(key)}; Path=/; SameSite=Strict`;
-  }, [key]);
-
   const load = useCallback(() => {
     Promise.all([
       request<Clip[]>(key, '/clips'),
@@ -88,6 +84,7 @@ export function Editor() {
         setSegments(s);
         setSlots(sl);
         setPrompts(p);
+        setLoaded(true);
         setError('');
       })
       .catch(fail);
@@ -134,6 +131,15 @@ export function Editor() {
     ...nightClips.map((c) => ({ from: c.recordedAt, to: c.recordedAt + c.durationMs })),
   ]);
   const view = full && zoom ? zoom : full;
+
+  // With no stage footage at all, the sample video becomes the master feed, once per visit.
+  const sampled = useRef(false);
+  useEffect(() => {
+    if (!loaded || segments.length || sampled.current) return;
+    sampled.current = true;
+    addSampleStageVideo(key, nightClips, now).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, segments.length]);
 
   const labels = new Map(nightPrompts.map(p => [p.promptId, p.label]));
   const scoped = nightClips.filter(c =>
@@ -325,8 +331,6 @@ export function Editor() {
   return (
     <Shell
       title="Editor"
-      accessKey={key}
-      onKey={setKey}
       now={now}
       live={live}
       error={error}
@@ -358,14 +362,14 @@ export function Editor() {
               <option key={s.id} value={s.id}>{s.artist} · {hourMinute(s.startsAt)}</option>
             ))}
           </Pick>
-          <Pick label="Prompt" value={promptId} onChange={setPromptId}>
+          <Pick label="Trigger" value={promptId} onChange={setPromptId}>
             <option value="">All</option>
             {nightPrompts.map((p) => <option key={p.promptId} value={p.promptId}>{clock(p.showAt)} · {p.label}</option>)}
           </Pick>
           <SoundSwitch value={sound} onChange={chooseSound} />
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <MasterMonitor
             segments={segments}
             seek={seek}
@@ -387,6 +391,7 @@ export function Editor() {
               if (sync && open && (time < open.recordedAt || time > open.recordedAt + open.durationMs)) setFocused(null);
             }}
           />
+          <SyncToggle on={sync} onChange={setSync} />
           <ClipMonitor
             clip={focusedClip}
             author={focusedClip ? author(focusedClip) : null}
@@ -395,7 +400,6 @@ export function Editor() {
             sync={sync}
             covered={!focusedClip || playlistPosition(segments, follow?.time ?? focusedClip.recordedAt) !== null}
             sound={sound === 'clip'}
-            onSync={setSync}
             onPlayback={setFollow}
           />
         </div>
@@ -594,14 +598,15 @@ const GUIDE: { title: string; points: string[] }[] = [
     title: 'Watch',
     points: [
       'Left: the stage camera. Right: the clip you picked.',
-      'Sync on: playing a clip plays the stage feed from the same moment. Pausing the clip pauses it.',
-      'Go to end jumps to the newest stage footage. Download saves the open clip.',
+      'The Sync button between them links the two. On (arrows both ways): playing a clip plays the stage feed from the same moment, and pausing the clip pauses it. Off (arrows cut): each plays on its own.',
+      '● LIVE shows while the stage camera is sending; click it to get back to the newest footage. Download saves the open clip.',
+      'With no stage footage yet, the sample concert video stands in as the master feed. + Add stage video uploads a real one.',
     ],
   },
   {
     title: 'Find',
     points: [
-      'Night, Stage, Artist and Prompt narrow everything below. Picking an artist selects their set.',
+      'Night, Stage, Artist and Trigger narrow everything below. Picking an artist selects their set; picking a trigger shows only the clips filmed for that notification.',
       'Timeline: click to jump, drag to select a stretch. The grid then shows only that stretch.',
       'Zoom in to see each clip as a block: blue to review, green kept, red rejected. Click one to open it.',
       'Status, Timing, Sort and Search filter the grid. Hover a card to skim through it.',

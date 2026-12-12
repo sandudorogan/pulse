@@ -12,7 +12,7 @@ const LEADS = [5, LEAD_SECONDS, 30, 60];
 const EXPIRIES = [300, EXPIRY_SECONDS, 900, 1800];
 
 export function Operator() {
-  const [key, setKey] = useAccessKey();
+  const key = useAccessKey();
   const now = useServerNow(key);
   const { devices, prompts, clips, stages, live, error, setError, fail, loadPrompts } = usePanel(key);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
@@ -27,8 +27,6 @@ export function Operator() {
   return (
     <Shell
       title="Master panel"
-      accessKey={key}
-      onKey={setKey}
       now={now}
       live={live}
       error={error}
