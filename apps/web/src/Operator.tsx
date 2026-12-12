@@ -1,22 +1,32 @@
+// The master panel (mockup 7): stages on the left, prompts and delivery on the right.
 import {
-  LEAD_SECONDS, LEAD_SECONDS_MAX, LEAD_SECONDS_MIN,
+  EXPIRY_SECONDS, LEAD_SECONDS,
   type Delivery, type Device, type PromptCreateRequest, type PromptDetail, type PromptKind,
-  type TimeResponse,
+  type ScheduleResponse,
 } from '@pulse/shared';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { panelSocket, request } from './api';
+import { clock, control, heading, Shell, useAccessKey, useServerNow } from './ui';
 
-const KEY_STORE = 'pulse-key';
-const field = 'rounded border border-neutral-700 bg-neutral-900 px-3 py-2';
+const DEFAULT_STAGES = ['Main Stage', 'Secondary Stage'];
+const LEADS = [5, LEAD_SECONDS, 30, 60];
+const EXPIRIES = [300, EXPIRY_SECONDS, 900, 1800];
 
 export function Operator() {
-  const [key, setKey] = useState(() => localStorage.getItem(KEY_STORE) ?? '');
+  const [key, setKey] = useAccessKey();
+  const now = useServerNow(key);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [prompts, setPrompts] = useState<PromptDetail[]>([]);
+  const [stages, setStages] = useState(DEFAULT_STAGES);
   const [live, setLive] = useState(false);
   const [error, setError] = useState('');
-  const [prompt, setPrompt] = useState<PromptDetail | null>(null);
-  /** Server clock minus this browser's clock. */
-  const [offset, setOffset] = useState(0);
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
+
+  const fail = useCallback((e: Error) => setError(e.message), []);
+
+  const loadPrompts = useCallback(() => {
+    request<PromptDetail[]>(key, '/prompts').then(setPrompts).catch(fail);
+  }, [key, fail]);
 
   const load = useCallback(() => {
     request<Device[]>(key, '/devices')
@@ -24,18 +34,19 @@ export function Operator() {
         setDevices(list);
         setError('');
       })
-      .catch((e: Error) => setError(e.message));
-    request<PromptDetail[]>(key, '/prompts')
-      .then(([newest]) => setPrompt(newest ?? null))
+      .catch(fail);
+    loadPrompts();
+    // The schedule route may not exist yet; the default stages stand in.
+    request<ScheduleResponse>(key, '/schedule')
+      .then((slots) => {
+        const names = [...new Set(slots.map((s) => s.stage))];
+        setStages(names.length ? names : DEFAULT_STAGES);
+      })
       .catch(() => {});
-    request<TimeResponse>(key, '/time')
-      .then(({ now }) => setOffset(now - Date.now()))
-      .catch(() => {});
-  }, [key]);
+  }, [key, fail, loadPrompts]);
 
   useEffect(() => {
     if (!key) return;
-    localStorage.setItem(KEY_STORE, key);
     load();
     return panelSocket(
       key,
@@ -51,168 +62,217 @@ export function Operator() {
               ? list.map((d) => (d.id === event.device.id ? event.device : d))
               : [...list, event.device],
           );
-        } else if (event.type === 'prompt') {
-          load();
         } else if (event.type === 'delivery') {
-          setPrompt((current) => (current ? withDelivery(current, event.delivery) : current));
+          setPrompts((list) => list.map((p) => withDelivery(p, event.delivery)));
+        } else if (event.type === 'schedule') {
+          load();
+        } else if (event.type === 'prompt' || event.type === 'clip') {
+          loadPrompts();
         }
       },
     );
-  }, [key, load]);
+  }, [key, load, loadPrompts]);
+
+  const phones = devices.filter((d) => d.role === 'attendee');
+  const enrolled = phones.filter((d) => d.joined);
+  const targets = enrolled.filter((d) => !skipped.has(d.id));
+  const last = prompts[0];
 
   return (
-    <main className="mx-auto min-h-screen max-w-4xl space-y-8 p-6 text-neutral-100">
-      <header className="flex flex-wrap items-center gap-4">
-        <h1 className="text-2xl font-bold">Festival Pulse — Operator</h1>
-        <span className={live ? 'text-green-400' : 'text-neutral-500'}>
-          {live ? 'live' : 'not connected'}
-        </span>
-        <input
-          className={`${field} ml-auto`}
-          type="password"
-          placeholder="Access key"
-          aria-label="Access key"
-          value={key}
-          onChange={(e) => setKey(e.target.value.trim())}
+    <Shell title="Master panel" accessKey={key} onKey={setKey} now={now} live={live} error={error}>
+      <div className="flex flex-1 flex-col md:flex-row">
+        <Controls
+          accessKey={key}
+          stages={stages}
+          targets={targets.map((d) => d.id)}
+          everyone={targets.length === enrolled.length}
+          onFired={loadPrompts}
+          onError={fail}
         />
-      </header>
-      {error && <p role="alert" className="text-red-400">{error}</p>}
-      <Fire accessKey={key} />
-      {prompt && <LivePrompt prompt={prompt} devices={devices} offset={offset} />}
-      <Phones accessKey={key} devices={devices} onError={setError} />
-    </main>
-  );
-}
-
-function Fire({ accessKey }: { accessKey: string }) {
-  const [kind, setKind] = useState<PromptKind>('key');
-  const [label, setLabel] = useState('Main Stage');
-  const [lead, setLead] = useState(LEAD_SECONDS);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState('');
-
-  async function fire(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const body: PromptCreateRequest = { kind, label, leadSeconds: lead };
-      const prompt = await request<PromptDetail>(accessKey, '/prompts', body);
-      setResult(`Fired at ${prompt.deliveries.length} enrolled phones.`);
-    } catch (err) {
-      setResult((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={fire} className="flex flex-wrap items-end gap-3">
-      <label className="flex flex-col text-sm">
-        Kind
-        <select className={field} value={kind} onChange={(e) => setKind(e.target.value as PromptKind)}>
-          <option value="key">Key moment</option>
-          <option value="random">Random moment</option>
-        </select>
-      </label>
-      <label className="flex flex-col text-sm">
-        Label
-        <input className={field} required maxLength={100} value={label} onChange={(e) => setLabel(e.target.value)} />
-      </label>
-      <label className="flex flex-col text-sm">
-        Lead (s)
-        <input
-          className={`${field} w-24`}
-          type="number"
-          required
-          min={LEAD_SECONDS_MIN}
-          max={LEAD_SECONDS_MAX}
-          value={lead}
-          onChange={(e) => setLead(Number(e.target.value))}
-        />
-      </label>
-      <button
-        className="rounded bg-fuchsia-600 px-8 py-3 text-lg font-bold disabled:opacity-50"
-        disabled={busy || !accessKey}
-      >
-        Fire
-      </button>
-      <p role="status" className="w-full text-sm text-neutral-300">{result}</p>
-    </form>
+        <main className="min-w-0 flex-1 space-y-7 p-6">
+          {last ? (
+            <LastPrompt prompt={last} now={now} enrolled={enrolled} />
+          ) : (
+            <p className="text-muted">Nothing fired yet.</p>
+          )}
+          <Phones
+            accessKey={key}
+            phones={phones}
+            prompt={last}
+            skipped={skipped}
+            onSkip={setSkipped}
+            onError={fail}
+          />
+          {prompts.length > 0 && <History prompts={prompts} />}
+        </main>
+      </div>
+    </Shell>
   );
 }
 
 function withDelivery(prompt: PromptDetail, delivery: Delivery): PromptDetail {
   if (delivery.promptId !== prompt.promptId) return prompt;
   const deliveries = prompt.deliveries.map((d) => (d.deviceId === delivery.deviceId ? delivery : d));
-  return { ...prompt, deliveries };
+  return {
+    ...prompt,
+    deliveries,
+    counts: {
+      ...prompt.counts,
+      sent: deliveries.filter((d) => d.sentAt !== null).length,
+      receivedBeforeShowAt: deliveries.filter((d) => d.receivedAt !== null && d.receivedAt <= prompt.showAt).length,
+    },
+  };
 }
 
-/** Seconds before zero, or after it when negative. */
-function lead(showAt: number, at: number | null): string {
-  if (at === null) return '—';
-  const s = (showAt - at) / 1000;
-  return s >= 0 ? `${s.toFixed(1)} s before` : `${(-s).toFixed(1)} s after`;
-}
+function Controls(props: {
+  accessKey: string;
+  stages: string[];
+  targets: string[];
+  everyone: boolean;
+  onFired: () => void;
+  onError: (e: Error) => void;
+}) {
+  const [leadSeconds, setLead] = useState(LEAD_SECONDS);
+  const [expirySeconds, setExpiry] = useState(EXPIRY_SECONDS);
+  const [busy, setBusy] = useState(false);
+  const disabled = busy || !props.accessKey || props.targets.length === 0;
 
-function LivePrompt({ prompt, devices, offset }: { prompt: PromptDetail; devices: Device[]; offset: number }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(timer);
-  }, []);
-  const left = Math.ceil((prompt.showAt - now - offset) / 1000);
-  const sent = prompt.deliveries.filter((d) => d.sentAt !== null).length;
-  const inTime = prompt.deliveries.filter((d) => d.receivedAt !== null && d.receivedAt <= prompt.showAt).length;
+  async function fire(kind: PromptKind, label: string) {
+    setBusy(true);
+    const body: PromptCreateRequest = {
+      kind, label, leadSeconds, expirySeconds,
+      ...(props.everyone ? {} : { deviceIds: props.targets }),
+    };
+    try {
+      await request<PromptDetail>(props.accessKey, '/prompts', body);
+      props.onFired();
+    } catch (e) {
+      props.onError(e as Error);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <section className="overflow-x-auto">
-      <h2 className="text-lg font-semibold">
-        {prompt.label} · {left > 0 ? <span className="tabular-nums">{left} s</span> : 'filming'}
-      </h2>
-      <p className="mb-2 text-sm text-neutral-400">
-        Sent {sent} of {prompt.deliveries.length} · received before zero {inTime}
+    <aside className="w-full shrink-0 space-y-3 border-line p-5 md:w-80 md:border-r">
+      <h2 className={heading}>Stages</h2>
+      {props.stages.map((stage) => (
+        <div key={stage} className="space-y-3 rounded-xl border border-line bg-panel p-4">
+          <h3 className="font-semibold">{stage}</h3>
+          <button
+            type="button"
+            className="w-full rounded-lg bg-accent py-2.5 font-semibold text-base disabled:opacity-40"
+            disabled={disabled}
+            onClick={() => fire('key', stage)}
+          >
+            Fire key moment
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className={`${control} w-full font-semibold disabled:opacity-40`}
+        disabled={disabled}
+        onClick={() => fire('random', 'All areas')}
+      >
+        Fire random moment
+      </button>
+      <label className={`${control} flex items-center justify-between`}>
+        Lead time
+        <select className="bg-panel text-right text-muted" value={leadSeconds} onChange={(e) => setLead(Number(e.target.value))}>
+          {LEADS.map((s) => <option key={s} value={s}>{s} s</option>)}
+        </select>
+      </label>
+      <label className={`${control} flex items-center justify-between`}>
+        Expires
+        <select className="bg-panel text-right text-muted" value={expirySeconds} onChange={(e) => setExpiry(Number(e.target.value))}>
+          {EXPIRIES.map((s) => <option key={s} value={s}>{s / 60} min</option>)}
+        </select>
+      </label>
+      <p className="text-sm text-muted">
+        Fires at {props.targets.length} enrolled {props.targets.length === 1 ? 'phone' : 'phones'}.
       </p>
-      <table className="w-full text-left text-sm">
-        <thead className="text-neutral-400">
-          <tr>
-            {['Phone', 'Channel', 'Sent', 'Received', 'Opened', 'Push'].map((h) => (
-              <th key={h} className="py-1 pr-4 font-medium">{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="tabular-nums">
-          {prompt.deliveries.map((d) => (
-            <tr key={d.deviceId} className="border-t border-neutral-800">
-              <td className="py-2 pr-4">{devices.find((x) => x.id === d.deviceId)?.name ?? d.deviceId}</td>
-              <td className="pr-4">{d.channel}</td>
-              <td className="pr-4">{lead(prompt.showAt, d.sentAt)}</td>
-              <td className="pr-4">{lead(prompt.showAt, d.receivedAt)}</td>
-              <td className="pr-4">{lead(prompt.showAt, d.openedAt)}</td>
-              <td className="pr-4">{d.pushResult ?? '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    </aside>
+  );
+}
+
+const Kind = ({ kind }: { kind: PromptKind }) => (
+  <span
+    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+      kind === 'key' ? 'bg-accent text-base' : 'bg-line text-ink'
+    }`}
+  >
+    {kind === 'key' ? 'Key' : 'Rand'}
+  </span>
+);
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 border-b border-line py-2.5 last:border-b-0">
+      <dt className="text-muted">{label}</dt>
+      <dd className="text-right font-semibold tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: number; enrolled: Device[] }) {
+  const { counts, showAt } = prompt;
+  const opened = prompt.deliveries.filter((d) => d.openedAt !== null).length;
+  const ahead = prompt.deliveries
+    .filter((d) => d.receivedAt !== null && d.receivedAt <= showAt)
+    .map((d) => (showAt - d.receivedAt!) / 1000)
+    .sort((a, b) => a - b);
+  const left = Math.ceil((showAt - now) / 1000);
+  const missed = prompt.deliveries.length - counts.receivedBeforeShowAt;
+  const percent = counts.sent ? ` (${Math.round((counts.receivedBeforeShowAt / counts.sent) * 1000) / 10}%)` : '';
+
+  return (
+    <section>
+      <h2 className={heading}>
+        Last prompt · {clock(showAt)} · {prompt.label}
+        {left > 0 && <span className="ml-3 text-accent">zero in {left} s</span>}
+      </h2>
+      <div className="grid grid-cols-3 gap-3">
+        {([['Notified', counts.sent], ['Opened', opened], ['Uploaded', counts.clips]] as const).map(([name, value]) => (
+          <div key={name} className="rounded-xl border border-line bg-panel p-4">
+            <p className="text-3xl font-bold tabular-nums">{value.toLocaleString('en-US')}</p>
+            <p className="text-sm text-muted">{name}</p>
+          </div>
+        ))}
+      </div>
+      <h2 className={`${heading} mt-5`}>Delivery</h2>
+      <dl className="rounded-xl border border-line bg-panel px-4 py-1">
+        <Row label="Opted in">
+          {enrolled.length} · {enrolled.filter((d) => d.connected).length} connected
+        </Row>
+        <Row label="Command received">{counts.receivedBeforeShowAt} before zero{percent}</Row>
+        <Row label="Ahead of zero">
+          {ahead.length
+            ? `median ${ahead[Math.floor(ahead.length / 2)]!.toFixed(1)} s · slowest ${ahead[0]!.toFixed(1)} s`
+            : '—'}
+        </Row>
+        <Row label="Late or missed">
+          <span className={left <= 0 && missed > 0 ? 'text-warn' : ''}>{left > 0 ? 'waiting' : missed}</span>
+        </Row>
+      </dl>
     </section>
   );
 }
 
-function Delay({ accessKey, device, onError }: { accessKey: string; device: Device; onError: (m: string) => void }) {
+function Delay({ accessKey, device, onError }: { accessKey: string; device: Device; onError: (e: Error) => void }) {
   function save(value: string) {
     const simDelayMs = Math.round(Math.min(10, Math.max(0, Number(value) || 0)) * 1000);
     if (simDelayMs === device.simDelayMs) return;
-    request(accessKey, `/devices/${encodeURIComponent(device.id)}`, { simDelayMs }, 'PATCH')
-      .catch((e: Error) => onError(e.message));
+    request(accessKey, `/devices/${encodeURIComponent(device.id)}`, { simDelayMs }, 'PATCH').catch(onError);
   }
   return (
     <input
       // Remount when the server's value changes, so the field shows it.
       key={device.simDelayMs}
-      className={`${field} w-20 py-1`}
+      className="w-16 rounded-md border border-line bg-base px-2 py-1"
       type="number"
       min={0}
       max={10}
-      step={1}
       aria-label={`Delay in seconds for ${device.name}`}
       defaultValue={device.simDelayMs / 1000}
       onBlur={(e) => save(e.target.value)}
@@ -221,31 +281,87 @@ function Delay({ accessKey, device, onError }: { accessKey: string; device: Devi
   );
 }
 
-function Phones({ accessKey, devices, onError }: { accessKey: string; devices: Device[]; onError: (m: string) => void }) {
+function Phones(props: {
+  accessKey: string;
+  phones: Device[];
+  prompt: PromptDetail | undefined;
+  skipped: Set<string>;
+  onSkip: (next: Set<string>) => void;
+  onError: (e: Error) => void;
+}) {
+  const toggle = (id: string) => {
+    const next = new Set(props.skipped);
+    if (!next.delete(id)) next.add(id);
+    props.onSkip(next);
+  };
+  const lead = (at: number | null | undefined) => {
+    if (!props.prompt || at == null) return '—';
+    const s = (props.prompt.showAt - at) / 1000;
+    return s >= 0 ? `${s.toFixed(1)} s before` : `${(-s).toFixed(1)} s after`;
+  };
+
   return (
     <section className="overflow-x-auto">
-      <h2 className="mb-2 text-lg font-semibold">Phones ({devices.length})</h2>
-      <table className="w-full text-left text-sm">
-        <thead className="text-neutral-400">
+      <h2 className={heading}>Phones · {props.phones.length}</h2>
+      <table className="w-full whitespace-nowrap text-left text-sm">
+        <thead className="text-muted">
           <tr>
-            {['Name', 'Platform', 'Role', 'Enrolled', 'Connected', 'Last seen', 'Clock offset', 'Delay (s)'].map((h) => (
+            {['Target', 'Name', 'Platform', 'Connected', 'Clock offset', 'Delay (s)', 'Received', 'Opened', 'Channel'].map((h) => (
               <th key={h} className="py-1 pr-4 font-medium">{h}</th>
             ))}
           </tr>
         </thead>
-        <tbody>
-          {devices.map((d) => (
-            <tr key={d.id} className="border-t border-neutral-800">
-              <td className="py-2 pr-4">{d.name}</td>
-              <td className="pr-4">{d.platform}</td>
-              <td className="pr-4">{d.role}</td>
-              <td className="pr-4">{d.joined ? 'yes' : 'no'}</td>
-              <td className={`pr-4 ${d.connected ? 'text-green-400' : 'text-neutral-500'}`}>
-                {d.connected ? 'yes' : 'no'}
+        <tbody className="tabular-nums">
+          {props.phones.map((d) => {
+            const row = props.prompt?.deliveries.find((x) => x.deviceId === d.id);
+            return (
+              <tr key={d.id} className="border-t border-line">
+                <td className="py-2 pr-4">
+                  <input
+                    type="checkbox"
+                    aria-label={`Send to ${d.name}`}
+                    disabled={!d.joined}
+                    checked={d.joined && !props.skipped.has(d.id)}
+                    onChange={() => toggle(d.id)}
+                  />
+                </td>
+                <td className="pr-4">
+                  {d.name}
+                  {!d.joined && <span className="ml-2 text-muted">not enrolled</span>}
+                </td>
+                <td className="pr-4">{d.platform}</td>
+                <td className={`pr-4 ${d.connected ? 'text-live' : 'text-muted'}`}>{d.connected ? 'yes' : 'no'}</td>
+                <td className="pr-4">{d.clockOffsetMs} ms</td>
+                <td className="pr-4"><Delay accessKey={props.accessKey} device={d} onError={props.onError} /></td>
+                <td className="pr-4">{lead(row?.receivedAt)}</td>
+                <td className="pr-4">{lead(row?.openedAt)}</td>
+                <td className="pr-4">
+                  {row ? row.channel : '—'}
+                  {row?.pushResult && row.pushResult !== 'ok' && <span className="ml-2 text-warn">{row.pushResult}</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function History({ prompts }: { prompts: PromptDetail[] }) {
+  return (
+    <section className="overflow-x-auto">
+      <h2 className={heading}>Prompts fired</h2>
+      <table className="w-full text-left text-sm">
+        <tbody className="tabular-nums">
+          {prompts.slice(0, 8).map((p) => (
+            <tr key={p.promptId} className="border-b border-line">
+              <td className="py-2 pr-4">{clock(p.showAt)}</td>
+              <td className="pr-4"><Kind kind={p.kind} /></td>
+              <td className="pr-4">{p.label}</td>
+              <td className="pr-4 text-muted">
+                {p.counts.receivedBeforeShowAt} of {p.deliveries.length} in time · {p.counts.clips} clips
               </td>
-              <td className="pr-4">{d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleTimeString() : '—'}</td>
-              <td className="pr-4">{d.clockOffsetMs} ms</td>
-              <td><Delay accessKey={accessKey} device={d} onError={onError} /></td>
             </tr>
           ))}
         </tbody>

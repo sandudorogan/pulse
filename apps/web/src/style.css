@@ -1,5 +1,25 @@
 @import 'tailwindcss';
 
+/* Colours taken from the desktop mockups (master panel and editor). */
+@theme {
+  --color-base: #15131c;
+  --color-panel: #1e1b29;
+  --color-line: #2e2a3d;
+  --color-ink: #efedf7;
+  --color-muted: #938ead;
+  --color-accent: #ff6a5e;
+  --color-live: #3ddc84;
+  --color-warn: #ffad5c;
+  --color-clip: #45c4a8;
+  --color-slot: #352a63;
+  --color-slot-line: #5b48ad;
+}
+
 :root {
   color-scheme: dark;
+}
+
+body {
+  background: var(--color-base);
+  color: var(--color-ink);
 }
