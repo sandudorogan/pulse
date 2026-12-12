@@ -95,7 +95,7 @@ async function uploadOne(c: QueuedClip) {
     durationMs: String(c.durationMs),
   };
   try {
-    await api.uploadClip(fields, { uri: c.fileUri, name: `${c.id}.mp4`, type: 'video/mp4' });
+    await api.uploadClip(fields, new File(c.fileUri));
     update(c.id, { state: 'done', error: null, attempts: c.attempts + 1 });
   } catch (e) {
     const attempts = c.attempts + 1;

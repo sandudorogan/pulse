@@ -13,9 +13,6 @@ export interface ServerConfig {
   key: string;
 }
 
-/** A local file as React Native's FormData expects it. */
-export interface UploadFile { uri: string; name: string; type: string }
-
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -68,10 +65,10 @@ export class PulseApi {
     return this.request<void>('POST', `/prompts/${encodeURIComponent(promptId)}/ack`, body);
   }
 
-  uploadClip(fields: ClipUploadFields, file: UploadFile) {
+  uploadClip(fields: ClipUploadFields, file: Blob) {
     return this.request<ClipResponse>('POST', '/clips', toForm(fields, file), UPLOAD_TIMEOUT_MS);
   }
-  uploadSegment(fields: SegmentUploadFields, file: UploadFile) {
+  uploadSegment(fields: SegmentUploadFields, file: Blob) {
     return this.request<SegmentResponse>('POST', '/segments', toForm(fields, file), UPLOAD_TIMEOUT_MS);
   }
   importSchedule(body: ScheduleImportRequest) {
@@ -79,10 +76,10 @@ export class PulseApi {
   }
 }
 
-function toForm(fields: object, file: UploadFile): FormData {
+/** `file` must be a real Blob, such as an expo-file-system File: Expo's fetch rejects React Native's { uri } parts. */
+function toForm(fields: object, file: Blob): FormData {
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) form.append(k, String(v));
-  // React Native's FormData takes { uri, name, type } for a file part.
-  form.append('file', file as unknown as Blob);
+  form.append('file', file);
   return form;
 }
