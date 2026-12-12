@@ -101,7 +101,7 @@ export default function PromptScreen() {
   }, [phase, prompt]);
 
   async function startRecording() {
-    if (!prompt || phase !== 'ready' || !cameraReady || !camRef.current) return;
+    if (!prompt || !holdable || recording || !cameraReady || !camRef.current) return;
     const startedLocal = Date.now();
     const recordedAt = serverNow(getState().clockOffsetMs);
     setLocalNow(startedLocal);
@@ -148,9 +148,9 @@ export default function PromptScreen() {
 
   const showCamera = !!camPerm?.granted && (phase === 'countdown' || phase === 'ready' || phase === 'recording' || phase === 'done');
   const secs = prompt ? Math.max(0, Math.ceil((prompt.showAt - now) / 1000)) : 0;
+  const holdable = phase === 'countdown' || phase === 'ready' || phase === 'recording';
   const elapsed = recording ? Math.min(RECORD_MAX_SECONDS * 1000, localNow - recStart) : 0;
 
-  const holdable = phase === 'ready' || phase === 'recording';
   return (
     // Holding anywhere on the screen records (design spec 7.3).
     <Pressable style={s.screen} onPressIn={startRecording} onPressOut={stopRecording} disabled={!holdable || !cameraReady}>
@@ -201,10 +201,10 @@ export default function PromptScreen() {
           )}
         </View>
 
-        {(phase === 'ready' || phase === 'recording' || phase === 'done') && (
+        {(holdable || phase === 'done') && (
           <View style={st.bottom}>
             {toast && <Text style={[st.recPill, st.recText, { marginBottom: theme.space.md }]}>{toast}</Text>}
-            {phase === 'ready' && <Text style={[s.body, st.recPill, { fontWeight: '800', marginBottom: theme.space.md }]}>Hold to film · 10 s max</Text>}
+            {(phase === 'ready' || phase === 'countdown') && <Text style={[s.body, st.recPill, { fontWeight: '800', marginBottom: theme.space.md }]}>{phase === 'countdown' ? 'Hold to start now' : 'Hold to film · 10 s max'}</Text>}
             <HoldTarget
               phase={phase}
               progress={elapsed / (RECORD_MAX_SECONDS * 1000)}
@@ -219,7 +219,7 @@ export default function PromptScreen() {
 function HoldTarget({ phase, progress }: { phase: Phase; progress: number }) {
   const [pulse] = useState(() => new Animated.Value(1));
   useEffect(() => {
-    if (phase !== 'ready') { pulse.setValue(1); return; }
+    if (phase !== 'ready' && phase !== 'countdown') { pulse.setValue(1); return; }
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1.08, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
       Animated.timing(pulse, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
