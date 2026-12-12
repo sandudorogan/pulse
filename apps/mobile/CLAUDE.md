@@ -44,6 +44,8 @@ All of this passed (details in #21 and #25):
 - **Metro misses changes after `git rebase` or `git pull`** and keeps serving old modules (an "Unable to resolve" error, or an old UI). Restart it with `--clear`.
 - **Native changes need a new EAS build.** JS-only changes don't: Metro serves them. The venue network is slow, so batch native changes and run one build at the end. Download the APK with a resumable `curl -L -C -` loop, then run `adb install -r`.
 - The local Gradle build is not practical here, because it wants the NDK (about 1 GB).
+- **Expo SDK 58 ships native modules as prebuilt AARs** (`local-maven-repo`), so a patch to a module's Android source does nothing unless the module is listed in `expo.autolinking.android.buildFromSource` in `package.json`. `expo-camera` is, for `patches/expo-camera@58.0.15.patch` (persistent recording, so the camera can switch while filming). Check a build with `unzip` + `grep` on `classes*.dex` for a patched field name.
+- On Android the responder grant (onPressIn) can arrive before the bubbled onTouchStart: tell the first finger from a second by `touches.length`, not by order.
 - Git Bash mangles `adb shell` paths: prefix the command with `MSYS_NO_PATHCONV=1`.
 - Files are checked out with CRLF line endings, so normalise `\r\n` before scripted string replacements.
 - The round gear floating on the right is the dev client's menu button. A long press there can open the element inspector.
@@ -55,3 +57,4 @@ All of this passed (details in #21 and #25):
 - **Keep-awake switch colour:** it is Android's default teal, not the accent pink (B's sheet).
 - **Timetable:** empty until someone calls `POST /api/schedule/import` for the night.
 - **iPhone:** B owns it (Live Activity, `widgets/`).
+- **Idea for later (user, 12 Dec):** film with the front and back cameras at once, BeReal style. On Android, CameraX concurrent camera with `CompositionSettings` (front camera as a picture-in-picture), in a small native module of our own, since expo-camera doesn't expose it. On iPhone, `AVCaptureMultiCamSession`.

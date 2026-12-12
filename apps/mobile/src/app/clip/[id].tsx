@@ -2,7 +2,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useEvent } from 'expo';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { theme } from '../../theme';
 import { s } from '../../ui';
@@ -14,21 +14,22 @@ export default function ClipViewer() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const clip = useClips().find(c => c.id === id);
   const focused = useIsFocused();
+  const { top } = useSafeAreaInsets();
 
   return (
-    <SafeAreaView style={s.screen}>
+    <View style={s.screen}>
+      {focused && <Playback uri={clip?.fileUri} />}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close video"
         onPress={() => router.canGoBack() ? router.back() : router.replace('/')}
-        style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.close, { top: top + space.md }, pressed && styles.pressed]}
       >
         <Svg width={24} height={24} viewBox="0 0 24 24" stroke={color.text} strokeWidth={2} strokeLinecap="round">
           <Path d="M6 6l12 12M18 6 6 18" />
         </Svg>
       </Pressable>
-      {focused && <Playback uri={clip?.fileUri} />}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -57,7 +58,7 @@ function Playback({ uri }: { uri?: string }) {
 
   return (
     <>
-      <VideoView style={[s.screen, { marginBottom: 64 + space.md * 2 }]} player={player} nativeControls contentFit="contain" />
+      <VideoView style={s.screen} player={player} nativeControls contentFit="contain" />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Share video"
@@ -75,11 +76,11 @@ function Playback({ uri }: { uri?: string }) {
 
 const styles = StyleSheet.create({
   close: {
-    width: 44, height: 44, margin: space.md, borderRadius: radius.pill,
+    position: 'absolute', left: space.md, width: 44, height: 44, borderRadius: radius.pill,
     backgroundColor: color.surface, alignItems: 'center', justifyContent: 'center',
   },
   share: {
-    position: 'absolute', left: space.md, width: 64, height: 64, borderRadius: radius.pill,
+    position: 'absolute', right: space.md, width: 64, height: 64, borderRadius: radius.pill,
     backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center',
   },
   pressed: { opacity: 0.8 },

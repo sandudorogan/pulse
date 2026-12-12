@@ -10,23 +10,23 @@ import { card, clock, control, heading, Shell, useAccessKey, useServerNow } from
 
 const LEADS = [5, LEAD_SECONDS, 30, 60];
 
-/** Opens this prompt's clips in the editor, in one editor tab that later clicks reuse. */
+/** Opens this trigger's clips in the editor, in one editor tab that later clicks reuse. */
 function EditorLink({ prompt, className = '' }: { prompt: PromptDetail; className?: string }) {
   return (
     <a
       className={`${control} inline-block text-xs font-bold normal-case tracking-normal hover:border-accent ${className}`}
-      href={`/editor?prompt=${encodeURIComponent(prompt.promptId)}`}
+      href={editorFor(prompt.promptId)}
       target="pulse-editor"
       title={`Open the clips of ${prompt.label} at ${clock(prompt.showAt)} in the editor`}
     >
-      Open in editor
+      Open in editor →
     </a>
   );
 }
 const EXPIRIES = [300, EXPIRY_SECONDS, 900, 1800];
 
 export function Operator() {
-  const [key, setKey] = useAccessKey();
+  const key = useAccessKey();
   const now = useServerNow(key);
   const { devices, prompts, clips, stages, live, error, setError, fail, loadPrompts } = usePanel(key);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
@@ -41,8 +41,6 @@ export function Operator() {
   return (
     <Shell
       title="Master panel"
-      accessKey={key}
-      onKey={setKey}
       now={now}
       live={live}
       error={error}
@@ -192,6 +190,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** The editor, showing only the clips filmed for this trigger. */
+const editorFor = (promptId: string) => `/editor?trigger=${encodeURIComponent(promptId)}`;
+
 function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: number; enrolled: Device[] }) {
   const { counts, showAt } = prompt;
   const opened = prompt.deliveries.filter((d) => d.openedAt !== null).length;
@@ -206,7 +207,7 @@ function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: numb
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 className={`${heading} mb-0`}>
+        <h2 className={heading.replace('mb-3 ', '')}>
           Last prompt · {clock(showAt)} · {prompt.label}
           {left > 0 && <span className="ml-3 text-accent">zero in {left} s</span>}
         </h2>

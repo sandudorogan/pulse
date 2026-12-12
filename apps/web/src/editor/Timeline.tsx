@@ -112,15 +112,6 @@ export function Timeline(props: {
     if (next) zoomToClips();
   }
 
-  // Once, when the page opens expanded and the clips arrive. Whole night still works after.
-  const openedZoom = useRef(false);
-  useEffect(() => {
-    if (openedZoom.current || !expanded || !props.clips.length) return;
-    openedZoom.current = true;
-    zoomToClips();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.clips.length]);
-
   return (
     <section className="rounded-2xl border border-line bg-panel p-3">
       <div className="mb-2 flex flex-wrap items-center justify-end gap-2 text-xs text-muted">

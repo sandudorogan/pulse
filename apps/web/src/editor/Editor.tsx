@@ -5,11 +5,11 @@ import type {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { panelSocket, request } from '../api';
 import { clock, control, heading, Shell, useAccessKey, useServerNow } from '../ui';
-import { AddStageVideo } from './AddStageVideo';
+import { AddStageVideo, addSampleStageVideo } from './AddStageVideo';
 import { ClipGrid } from './ClipGrid';
-import { ClipMonitor, MasterMonitor, type Follow, type Seek } from './Monitors';
+import { ClipMonitor, MasterMonitor, SyncToggle, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
-import { clipStage, hourMinute, nightOf, playlistPosition, scaled, windowOf, within, type Range } from './time';
+import { clipStage, feedPosition, footageStretch, hourMinute, nightOf, scaled, windowOf, within, type Range } from './time';
 
 type Sort = 'time' | 'brightness' | 'duration';
 
@@ -24,8 +24,8 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 const PICKS_KEY = 'pulse-selected-clips';
 const BIN_KEY = 'pulse-bin';
 const SOUND_KEY = 'pulse-sound';
-/** /editor?prompt=<id> opens on that prompt's clips; the master panel links here. */
-const PROMPT_PARAM = 'prompt';
+/** /editor?trigger=<id> opens on that trigger's clips; the master panel links here. */
+const PROMPT_PARAM = 'trigger';
 const linkedPrompt = () => new URLSearchParams(location.search).get(PROMPT_PARAM) ?? '';
 
 /** Keeps the address in step with the prompt filter, so a reload shows the same clips. */
@@ -40,7 +40,7 @@ function linkPrompt(id: string) {
 type Sound = 'master' | 'clip';
 
 export function Editor() {
-  const [key, setKey] = useAccessKey();
+  const key = useAccessKey();
   const now = useServerNow(key);
   const [clips, setClips] = useState<Clip[]>([]);
   // Who filmed each clip: the device name the attendee set in the app. Only the editor shows it.
@@ -49,18 +49,22 @@ export function Editor() {
   const [slots, setSlots] = useState<ScheduleSlot[]>([]);
   const [prompts, setPrompts] = useState<PromptDetail[]>([]);
   const [live, setLive] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
 
   const [nightChoice, setNight] = useState('');
   const [stage, setStage] = useState('');
   const [artist, setArtist] = useState('');
-  const [promptId, setPromptId] = useState(linkedPrompt);
+  // /editor?trigger=<promptId>, from the master panel: open on that trigger's clips.
+  const opening = useRef<string | null>(linkedPrompt() || null);
+  const [promptId, setPromptId] = useState(opening.current ?? '');
   const [status, setStatus] = useState<ClipStatus | ''>('');
   const [timing, setTiming] = useState<'' | 'onTime' | 'late'>('');
   const [sort, setSort] = useState<Sort>('time');
   const [search, setSearch] = useState('');
   const [selection, setSelection] = useState<Range | null>(null);
-  const [zoom, setZoom] = useState<Range | null>(null);
+  // Undefined: the default, the stretch with master footage. Null: the whole night.
+  const [zoom, setZoom] = useState<Range | null | undefined>(undefined);
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [seek, setSeek] = useState<Seek | null>(null);
   const [sync, setSync] = useState(true);
@@ -80,11 +84,6 @@ export function Editor() {
 
   const fail = useCallback((e: Error) => setError(e.message), []);
 
-  // <video> and <img> cannot send headers, so the server also reads this cookie.
-  useEffect(() => {
-    document.cookie = `pulse_key=${encodeURIComponent(key)}; Path=/; SameSite=Strict`;
-  }, [key]);
-
   const load = useCallback(() => {
     Promise.all([
       request<Clip[]>(key, '/clips'),
@@ -99,6 +98,7 @@ export function Editor() {
         setSegments(s);
         setSlots(sl);
         setPrompts(p);
+        setLoaded(true);
         setError('');
       })
       .catch(fail);
@@ -147,7 +147,34 @@ export function Editor() {
     ...nightSegments.map((s) => ({ from: s.startedAt, to: s.startedAt + s.durationMs })),
     ...nightClips.map((c) => ({ from: c.recordedAt, to: c.recordedAt + c.durationMs })),
   ]);
-  const view = full && zoom ? zoom : full;
+  const stretch = footageStretch(nightSegments, nightClips.map((c) => c.recordedAt));
+  const footage = full && stretch ? within(windowOf([stretch])!, full) : null;
+  const current = zoom === undefined ? footage : zoom;
+  const view = full && current ? current : full;
+
+  // Opened for one trigger: its night, the library, zoomed to its clips, the feed at its zero.
+  useEffect(() => {
+    const id = opening.current;
+    if (!loaded || !id) return;
+    opening.current = null;
+    const prompt = prompts.find((p) => p.promptId === id);
+    if (!prompt) return;
+    setNight(eventNight(prompt.showAt));
+    setBin('library');
+    const own = clips.filter((c) => c.promptId === id).map((c) => ({ from: c.recordedAt, to: c.recordedAt + c.durationMs }));
+    setZoom(windowOf(own.length ? own : [{ from: prompt.showAt, to: prompt.showAt }]));
+    jump(prompt.showAt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
+  // With no stage footage at all, the sample video becomes the master feed, once per visit.
+  const sampled = useRef(false);
+  useEffect(() => {
+    if (!loaded || segments.length || sampled.current) return;
+    sampled.current = true;
+    addSampleStageVideo(key, nightClips, now).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, segments.length]);
 
   const labels = new Map(nightPrompts.map(p => [p.promptId, p.label]));
   const scoped = nightClips.filter(c =>
@@ -158,7 +185,7 @@ export function Editor() {
   const author = (c: Clip) => names.get(c.deviceId) || 'Unknown phone';
   const words = search.trim().toLowerCase();
   // The clips section shows what the timeline shows: the selection, else the zoomed window.
-  const zoomed = !!(zoom && full && (zoom.from > full.from || zoom.to < full.to));
+  const zoomed = !!(current && full && (current.from > full.from || current.to < full.to));
   const span = selection ?? (zoomed ? view : null);
   const matches = (c: Clip) =>
     (!status || c.status === status) &&
@@ -249,7 +276,7 @@ export function Editor() {
     setArtist('');
     setPromptId('');
     setSelection(null);
-    setZoom(null);
+    setZoom(undefined);
     setPlayhead(null);
     setFocused(null);
   }
@@ -347,8 +374,6 @@ export function Editor() {
   return (
     <Shell
       title="Editor"
-      accessKey={key}
-      onKey={setKey}
       now={now}
       live={live}
       error={error}
@@ -377,17 +402,17 @@ export function Editor() {
           <Pick label="Artist" value={artist} onChange={pickArtist}>
             <option value="">All</option>
             {nightSlots.filter((s) => !stage || s.stage === stage).map((s) => (
-              <option key={s.id} value={s.id}>{s.artist} · {hourMinute(s.startsAt)}</option>
+              <option key={s.id} value={s.id}>{s.artist} · {hourMinute(s.startsAt)}{s.endsAt > s.startsAt && `–${hourMinute(s.endsAt)}`}</option>
             ))}
           </Pick>
-          <Pick label="Prompt" value={promptId} onChange={pickPrompt}>
+          <Pick label="Trigger" value={promptId} onChange={pickPrompt}>
             <option value="">All</option>
             {nightPrompts.map((p) => <option key={p.promptId} value={p.promptId}>{clock(p.showAt)} · {p.label}</option>)}
           </Pick>
           <SoundSwitch value={sound} onChange={chooseSound} />
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <MasterMonitor
             segments={segments}
             seek={seek}
@@ -409,15 +434,15 @@ export function Editor() {
               if (sync && open && (time < open.recordedAt || time > open.recordedAt + open.durationMs)) setFocused(null);
             }}
           />
+          <SyncToggle on={sync} onChange={setSync} />
           <ClipMonitor
             clip={focusedClip}
             author={focusedClip ? author(focusedClip) : null}
             seek={seek}
             scrub={sync ? scrub : null}
             sync={sync}
-            covered={!focusedClip || playlistPosition(segments, follow?.time ?? focusedClip.recordedAt) !== null}
+            covered={!focusedClip || feedPosition(segments, follow?.time ?? focusedClip.recordedAt) !== null}
             sound={sound === 'clip'}
-            onSync={setSync}
             onPlayback={setFollow}
           />
         </div>
@@ -445,7 +470,7 @@ export function Editor() {
 
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="mb-2 flex items-center gap-3">
+            <div className="mb-2 flex flex-wrap items-center gap-3">
               <button type="button" onClick={toggleBin} aria-expanded={binOpen} aria-label={binOpen ? 'Collapse the clips' : 'Expand the clips'} className="text-muted hover:text-accent">
                 <span className={`inline-block transition-transform ${binOpen ? 'rotate-90' : ''}`}>▸</span>
               </button>
@@ -463,6 +488,7 @@ export function Editor() {
                   </button>
                 ))}
               </div>
+              <span role="status" className="text-sm text-muted tabular-nums">{picked.length} checked</span>
             </div>
             {bin === 'selected' ? (
               <p className="text-sm text-muted">The clips you work with. Add more from the Library with + or A.</p>
@@ -511,53 +537,52 @@ export function Editor() {
           </div>}
         </div>
 
-        {binOpen && <ClipGrid
-          clips={shown}
-          focused={focused}
-          checked={checked}
-          picks={picks}
-          author={author}
-          empty={bin === 'selected' ? 'Nothing selected yet. In the Library, press + on a clip, or open it and press A.' : undefined}
-          onCheck={check}
-          onPick={togglePick}
-          onFocus={focusClip}
-        />}
+        {binOpen && (
+          <section aria-label="User clips">
+            <ClipGrid
+              clips={shown}
+              focused={focused}
+              checked={checked}
+              picks={picks}
+              author={author}
+              empty={bin === 'selected' ? 'Nothing selected yet. In the Library, press + on a clip, or open it and press A.' : undefined}
+              onCheck={check}
+              onPick={togglePick}
+              onFocus={focusClip}
+            />
+            {picked.length > 0 && (
+              <div role="group" aria-label="Checked clip actions" className="sticky bottom-3 z-10 mt-3 ml-auto flex w-fit flex-wrap justify-end gap-2 drop-shadow-lg">
+                <button
+                  type="button"
+                  className="h-11 rounded-full border border-line bg-panel px-3 sm:px-4 text-sm"
+                  onClick={() => {
+                    setPicked(picked.map((c) => c.id), bin === 'library');
+                    setChecked(new Set());
+                  }}
+                >
+                  {bin === 'library' ? 'Add to Selected' : 'Remove from Selected'}
+                </button>
+                <button
+                  type="button"
+                  className="h-11 rounded-full bg-live px-3 sm:px-6 text-sm font-bold text-base"
+                  onClick={() => mark('kept')}
+                >
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  className="h-11 rounded-full border border-danger bg-panel px-3 sm:px-6 text-sm font-bold text-danger"
+                  onClick={() => mark('rejected')}
+                >
+                  Reject
+                </button>
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       {help && <Help onClose={() => setHelp(false)} />}
-      <footer className="sticky bottom-0 flex items-center gap-3 border-t border-line bg-panel px-5 py-3">
-        <span className="text-muted">{picked.length} checked</span>
-        <button
-          type="button"
-          className="rounded-full border border-line px-4 py-2 text-sm disabled:opacity-50"
-          disabled={!picked.length}
-          onClick={() => {
-            setPicked(picked.map((c) => c.id), bin === 'library');
-            setChecked(new Set());
-          }}
-        >
-          {bin === 'library' ? 'Add to Selected' : 'Remove from Selected'}
-        </button>
-        <button type="button" className="mr-auto text-sm text-muted hover:text-ink" onClick={() => setHelp(!help)} aria-expanded={help}>
-          Help & shortcuts <kbd className="rounded border border-line px-1.5">?</kbd>
-        </button>
-        <button
-          type="button"
-          className="h-11 rounded-full bg-live px-6 text-sm font-bold text-base disabled:opacity-50"
-          disabled={!picked.length}
-          onClick={() => mark('kept')}
-        >
-          Keep
-        </button>
-        <button
-          type="button"
-          className="h-11 rounded-full border border-danger px-6 text-sm font-bold text-danger disabled:opacity-50"
-          disabled={!picked.length}
-          onClick={() => mark('rejected')}
-        >
-          Reject
-        </button>
-      </footer>
     </Shell>
   );
 }
@@ -587,7 +612,7 @@ function Pick(props: { label: string; value: string; onChange: (value: string) =
     <label className={`${control} flex items-center gap-2 text-sm`}>
       {props.label}
       <select
-        className="max-w-48 bg-panel text-muted"
+        className="max-w-72 bg-panel text-muted"
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
       >
@@ -616,14 +641,15 @@ const GUIDE: { title: string; points: string[] }[] = [
     title: 'Watch',
     points: [
       'Left: the stage camera. Right: the clip you picked.',
-      'Sync on: playing a clip plays the stage feed from the same moment. Pausing the clip pauses it.',
-      'Go to end jumps to the newest stage footage. Download saves the open clip.',
+      'The Sync button between them links the two. On (arrows both ways): playing a clip plays the stage feed from the same moment, and pausing the clip pauses it. Off (arrows cut): each plays on its own.',
+      '● LIVE shows while the stage camera is sending; click it to get back to the newest footage. Download saves the open clip.',
+      'With no stage footage yet, the sample concert video stands in as the master feed. + Add stage video uploads a real one.',
     ],
   },
   {
     title: 'Find',
     points: [
-      'Night, Stage, Artist and Prompt narrow everything below. Picking an artist selects their set.',
+      'Night, Stage, Artist and Trigger narrow everything below. Picking an artist selects their set; picking a trigger shows only the clips filmed for that notification.',
       'Timeline: click to jump, drag to select a stretch. The grid then shows only that stretch.',
       'Zoom in to see each clip as a block: blue to review, green kept, red rejected. Click one to open it.',
       'Status, Timing, Sort and Search filter the grid. Hover a card to skim through it.',

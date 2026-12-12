@@ -92,6 +92,50 @@ export function playlistPosition(segments: Segment[], time: number): number | nu
   return null;
 }
 
+/** Footage further apart than this counts as separate stretches. */
+const STRETCH_BREAK_MS = 5 * 60_000;
+
+/**
+ * The stretch of stage footage the editor opens on: where the camera has footage, and of
+ * several separate stretches the one with the most clips (the latest on a tie). Null with none.
+ */
+export function footageStretch(segments: Segment[], clipTimes: number[]): Range | null {
+  const runs: Range[] = [];
+  for (const s of [...segments].sort((a, b) => a.startedAt - b.startedAt)) {
+    const run = runs.at(-1);
+    const to = s.startedAt + s.durationMs;
+    if (run && s.startedAt - run.to <= STRETCH_BREAK_MS) run.to = Math.max(run.to, to);
+    else runs.push({ from: s.startedAt, to });
+  }
+  const count = (r: Range) => clipTimes.filter((t) => t >= r.from && t <= r.to).length;
+  return runs.reduce<Range | null>((best, r) => (!best || count(r) >= count(best) ? r : best), null);
+}
+
+/** Holes in the stage footage up to this long hold the last frame instead of going black. */
+export const HOLD_GAP_MS = 5_000;
+
+/**
+ * Where the master feed should be to show the given moment. In a short hole between two
+ * segments it holds the last frame before the hole (`held`), as a camera restarting between
+ * segments leaves one. Null before the first segment, after the last, or in a longer hole.
+ */
+export function feedPosition(segments: Segment[], time: number): { seconds: number; held: boolean } | null {
+  let before = 0;
+  let end = -Infinity;
+  for (const s of segments) {
+    if (time >= s.startedAt && time < s.startedAt + s.durationMs) {
+      return { seconds: (before + time - s.startedAt) / 1000, held: false };
+    }
+    // Not covered and before this segment: the moment is in the hole that ends here.
+    if (time < s.startedAt) {
+      return before > 0 && s.startedAt - end <= HOLD_GAP_MS ? { seconds: Math.max(0, before / 1000 - 0.05), held: true } : null;
+    }
+    before += s.durationMs;
+    end = Math.max(end, s.startedAt + s.durationMs);
+  }
+  return null;
+}
+
 /** The moment shown `seconds` into the live playlist: the reverse of playlistPosition. */
 export function momentAt(segments: Segment[], seconds: number): number | null {
   let before = 0;

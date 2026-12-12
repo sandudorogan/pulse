@@ -3,12 +3,48 @@ import { SEGMENT_SECONDS, type Clip, type Segment } from '@pulse/shared';
 import Hls from 'hls.js/light';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clock } from '../ui';
-import { momentAt, playlistPosition } from './time';
+import { feedPosition, momentAt, playlistPosition } from './time';
 
 /** A jump asked for by the timeline or the grid. A new id repeats the same time. */
 export interface Seek {
   time: number;
   id: number;
+}
+
+/** Links the two monitors: on, the master feed follows the clip; off, each plays on its own.
+ * Sits between them. Its arrows point both ways when on and are cut when off. */
+export function SyncToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-1 md:pt-11">
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label="Sync master and clip"
+        title={on ? 'Sync on: the master feed follows the clip (S)' : 'Sync off: each monitor plays on its own (S)'}
+        className={`grid size-11 place-items-center rounded-full border ${on ? 'border-accent bg-accent text-base' : 'border-line bg-panel text-muted hover:border-ink hover:text-ink'}`}
+        onClick={() => onChange(!on)}
+      >
+        {/* Sideways between the monitors; up and down when they stack on a phone. */}
+        <svg viewBox="0 0 24 24" className="size-5 rotate-90 md:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M8 3 4 7l4 4" />
+          <path d="m16 21 4-4-4-4" />
+          {on ? (
+            <>
+              <path d="M4 7h16" />
+              <path d="M20 17H4" />
+            </>
+          ) : (
+            <>
+              <path d="M4 7h5M15 7h5" />
+              <path d="M20 17h-5M9 17H4" />
+              <path d="M14 3 10 21" />
+            </>
+          )}
+        </svg>
+      </button>
+      <span className={`text-xs font-semibold uppercase tracking-widest ${on ? 'text-accent' : 'text-muted'}`}>Sync</span>
+    </div>
+  );
 }
 
 /** Where the clip being played is, so the master feed can show the same moment. */
@@ -76,7 +112,18 @@ export function MasterMonitor(props: {
     const previous = before.at(-1);
     const reordered = before.some((s, i) => props.segments[i]?.id !== s.id);
     const resumed = previous && last.startedAt - (previous.startedAt + previous.durationMs) > SEGMENT_SECONDS * 1000;
-    if (previous && !reordered && !(live.current && resumed)) return;
+    if (previous && !reordered && !(live.current && resumed)) {
+      // A long stage upload can put the next scheduled HLS refresh minutes away.
+      const hls = player.current;
+      const level = hls?.loadLevelObj;
+      if (previous.id !== last.id && hls && level) {
+        hls.trigger(Hls.Events.LEVEL_LOADING, {
+          url: level.uri, level: hls.loadLevel, levelInfo: level,
+          id: 0, pathwayId: level.attrs['PATHWAY-ID'], deliveryDirectives: null,
+        });
+      }
+      return;
+    }
 
     // HLS normally starts several segments back, which can be before a camera outage.
     const time = live.current ? last.startedAt : momentAt(before, video.current?.currentTime ?? 0);
@@ -108,7 +155,7 @@ export function MasterMonitor(props: {
     };
   }, [ready, version]);
 
-  const position = props.seek ? playlistPosition(props.segments, props.seek.time) : null;
+  const position = props.seek ? feedPosition(props.segments, props.seek.time)?.seconds ?? null : null;
   useEffect(() => {
     if (!props.seek) return setGap(false);
     live.current = false;
@@ -119,7 +166,10 @@ export function MasterMonitor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.seek?.id, position]);
 
-  const followPosition = props.follow ? playlistPosition(props.segments, props.follow.time) : null;
+  const followAt = props.follow ? feedPosition(props.segments, props.follow.time) : null;
+  const followPosition = followAt?.seconds ?? null;
+  // In a short hole in the footage the feed waits on its last frame until the clip catches up.
+  const held = !!followAt?.held;
   useEffect(() => {
     const feed = video.current;
     if (!feed || !props.follow) return;
@@ -129,9 +179,9 @@ export function MasterMonitor(props: {
     if (at === null) return feed.pause();
     // Paused or playing, the feed shows the clip's moment; scrubbing a paused clip moves it too.
     if (Math.abs(feed.currentTime - at) > DRIFT_SECONDS) moveTo(at);
-    if (!props.follow.playing) feed.pause();
+    if (!props.follow.playing || held) feed.pause();
     else if (feed.paused) void feed.play().catch(() => {});
-  }, [props.follow, followPosition, ready]);
+  }, [props.follow, followPosition, held, ready]);
 
   // The feed autoplays, which browsers allow only muted. Its sound comes on with the first
   // click or key press on the page, or at once if there has been one.
@@ -166,9 +216,9 @@ export function MasterMonitor(props: {
       badge={
         <span className="flex items-center gap-4">
           {props.actions}
-          {ready && (
-            <button type="button" onClick={goLive} className={receiving ? 'text-danger' : 'text-muted'}>
-              {receiving ? '● LIVE' : 'Go to end'}
+          {receiving && (
+            <button type="button" onClick={goLive} className="text-danger" title="Back to the newest stage footage">
+              ● LIVE
             </button>
           )}
         </span>
@@ -226,7 +276,7 @@ function checkNote(clip: Clip | null): string | null {
   return reasons ? `Automatic check · ${reasons}` : null;
 }
 
-export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, onSync, onPlayback }: {
+export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, onPlayback }: {
   clip: Clip | null;
   /** Who filmed the clip. */
   author: string | null;
@@ -238,7 +288,6 @@ export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, o
   sync: boolean;
   /** False when the camera has nothing for the moment this clip was filmed. */
   covered: boolean;
-  onSync: (on: boolean) => void;
   onPlayback: (follow: Follow) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -301,15 +350,6 @@ export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, o
               Download
             </a>
           )}
-          <button
-            type="button"
-            aria-pressed={sync}
-            title="Play the master feed along with the clip"
-            className={`rounded-full border px-3 py-0.5 uppercase ${sync ? 'border-accent bg-accent text-base' : 'border-line'}`}
-            onClick={() => onSync(!sync)}
-          >
-            Sync
-          </button>
         </span>
       }
     >
