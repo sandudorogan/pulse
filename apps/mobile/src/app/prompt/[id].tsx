@@ -90,6 +90,9 @@ export default function PromptScreen() {
     return () => setOpenPrompt(null);
   }, [id, free, alreadyFilmed, stored]);
 
+  // Leaving this screen, filmed or not, ends the Live Activity: a suspended iPhone app cannot end it later.
+  useEffect(() => () => { if (!free && Platform.OS === 'ios') endSystemCountdown(id); }, [id, free]);
+
   useEffect(() => {
     if (alreadyFilmed) return;
     if (camPerm && !camPerm.granted && camPerm.canAskAgain) void requestCam();

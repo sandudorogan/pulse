@@ -8,7 +8,7 @@ import type { PromptMessage, ScheduleSlot, ServerToPhone } from '@pulse/shared';
 import { ANDROID_CHANNEL_ID } from '@pulse/shared';
 import { PhoneSocket, PulseApi, serverNow, syncClock, withDeviceTimes } from '@pulse/app-kit';
 import { getState, setState } from './state';
-import { startSystemCountdown } from './countdown';
+import { endSystemCountdown, startSystemCountdown } from './countdown';
 
 export const api = new PulseApi(() => ({ baseUrl: getState().settings.serverUrl, key: getState().settings.key }));
 
@@ -143,6 +143,8 @@ export async function checkActivePrompt(): Promise<void> {
   try {
     const res = await api.activePrompt(s.deviceId);
     if (res.prompt && !res.filmed) handlePrompt(res.prompt, 'active');
+    // Back from the background with nothing left to film: drop the Live Activity it left behind.
+    else if (Platform.OS === 'ios') endSystemCountdown(res.prompt?.promptId ?? '');
   } catch (e) {
     setState({ lastError: errorText(e) });
   }
