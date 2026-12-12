@@ -24,6 +24,17 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 const PICKS_KEY = 'pulse-selected-clips';
 const BIN_KEY = 'pulse-bin';
 const SOUND_KEY = 'pulse-sound';
+/** /editor?prompt=<id> opens on that prompt's clips; the master panel links here. */
+const PROMPT_PARAM = 'prompt';
+const linkedPrompt = () => new URLSearchParams(location.search).get(PROMPT_PARAM) ?? '';
+
+/** Keeps the address in step with the prompt filter, so a reload shows the same clips. */
+function linkPrompt(id: string) {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set(PROMPT_PARAM, id);
+  else url.searchParams.delete(PROMPT_PARAM);
+  history.replaceState(null, '', url);
+}
 
 /** Which monitor plays its sound. The stage camera's sound is the better one, so it is the default. */
 type Sound = 'master' | 'clip';
@@ -43,7 +54,7 @@ export function Editor() {
   const [nightChoice, setNight] = useState('');
   const [stage, setStage] = useState('');
   const [artist, setArtist] = useState('');
-  const [promptId, setPromptId] = useState('');
+  const [promptId, setPromptId] = useState(linkedPrompt);
   const [status, setStatus] = useState<ClipStatus | ''>('');
   const [timing, setTiming] = useState<'' | 'onTime' | 'late'>('');
   const [sort, setSort] = useState<Sort>('time');
@@ -65,7 +76,7 @@ export function Editor() {
   };
   // The clips you work with, picked from the library. Kept in this browser.
   const [picks, setPicks] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(PICKS_KEY) ?? '[]') as string[]));
-  const [bin, setBin] = useState<'selected' | 'library'>(() => (localStorage.getItem(BIN_KEY) === 'library' || !picks.size ? 'library' : 'selected'));
+  const [bin, setBin] = useState<'selected' | 'library'>(() => (localStorage.getItem(BIN_KEY) === 'library' || !picks.size || linkedPrompt() ? 'library' : 'selected'));
 
   const fail = useCallback((e: Error) => setError(e.message), []);
 
@@ -120,8 +131,11 @@ export function Editor() {
     };
   }, [slots]);
   const filmed = [...segments.map(s => s.startedAt), ...clips.map(c => c.recordedAt)];
-  const nights = [...new Set([...slots.map(s => s.night), ...filmed.map(eventNight)])].sort();
-  const night = nightChoice || (filmed.length ? eventNight(Math.max(...filmed)) : (nights.at(-1) ?? ''));
+  // A night with a prompt fired counts too, so a linked prompt's night is in the list.
+  const nights = [...new Set([...slots.map(s => s.night), ...filmed.map(eventNight), ...prompts.map((p) => eventNight(p.showAt))])].sort();
+  // A prompt opened from a link shows its own night until another night is picked.
+  const linked = !nightChoice && promptId ? prompts.find((p) => p.promptId === promptId) : undefined;
+  const night = nightChoice || (linked ? eventNight(linked.showAt) : null) || (filmed.length ? eventNight(Math.max(...filmed)) : (nights.at(-1) ?? ''));
 
   const nightSlots = slots.filter((s) => s.night === night);
   const nightSegments = segments.filter((s) => eventNight(s.startedAt) === night);
@@ -219,8 +233,16 @@ export function Editor() {
     if (slot) jump(slot.startsAt);
   }
 
+  function pickPrompt(value: string) {
+    // Stay on the night on screen, even when it came from the linked prompt.
+    setNight(night);
+    setPromptId(value);
+    linkPrompt(value);
+  }
+
   function pickNight(value: string) {
     setNight(value);
+    linkPrompt('');
     setSeek(null);
     setFollow(null);
     setStage('');
@@ -358,7 +380,7 @@ export function Editor() {
               <option key={s.id} value={s.id}>{s.artist} · {hourMinute(s.startsAt)}</option>
             ))}
           </Pick>
-          <Pick label="Prompt" value={promptId} onChange={setPromptId}>
+          <Pick label="Prompt" value={promptId} onChange={pickPrompt}>
             <option value="">All</option>
             {nightPrompts.map((p) => <option key={p.promptId} value={p.promptId}>{clock(p.showAt)} · {p.label}</option>)}
           </Pick>

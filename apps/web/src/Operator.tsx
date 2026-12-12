@@ -9,6 +9,20 @@ import { beforeZero, usePanel } from './panel';
 import { card, clock, control, heading, Shell, useAccessKey, useServerNow } from './ui';
 
 const LEADS = [5, LEAD_SECONDS, 30, 60];
+
+/** Opens this prompt's clips in the editor, in one editor tab that later clicks reuse. */
+function EditorLink({ prompt, className = '' }: { prompt: PromptDetail; className?: string }) {
+  return (
+    <a
+      className={`${control} inline-block text-xs font-bold normal-case tracking-normal hover:border-accent ${className}`}
+      href={`/editor?prompt=${encodeURIComponent(prompt.promptId)}`}
+      target="pulse-editor"
+      title={`Open the clips of ${prompt.label} at ${clock(prompt.showAt)} in the editor`}
+    >
+      Open in editor
+    </a>
+  );
+}
 const EXPIRIES = [300, EXPIRY_SECONDS, 900, 1800];
 
 export function Operator() {
@@ -191,10 +205,13 @@ function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: numb
 
   return (
     <section>
-      <h2 className={heading}>
-        Last prompt · {clock(showAt)} · {prompt.label}
-        {left > 0 && <span className="ml-3 text-accent">zero in {left} s</span>}
-      </h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className={`${heading} mb-0`}>
+          Last prompt · {clock(showAt)} · {prompt.label}
+          {left > 0 && <span className="ml-3 text-accent">zero in {left} s</span>}
+        </h2>
+        <EditorLink prompt={prompt} className="py-1.5" />
+      </div>
       <div className="grid grid-cols-3 gap-3">
         {([['Notified', counts.sent], ['Opened', opened], ['Uploaded', counts.clips]] as const).map(([name, value]) => (
           <div key={name} className={`${card} p-4`}>
@@ -356,7 +373,7 @@ function History({ prompts }: { prompts: PromptDetail[] }) {
       <table className="w-full whitespace-nowrap text-left text-sm">
         <thead className="text-muted">
           <tr>
-            {['Zero', 'Kind', 'Label', 'Sent', 'In time', 'Clips', 'Kept', 'Rejected', 'Late clips'].map((h) => (
+            {['Zero', 'Kind', 'Label', 'Sent', 'In time', 'Clips', 'Kept', 'Rejected', 'Late clips', ''].map((h) => (
               <th key={h} className="py-1 pr-4 font-medium">{h}</th>
             ))}
           </tr>
@@ -373,6 +390,7 @@ function History({ prompts }: { prompts: PromptDetail[] }) {
               <td className="pr-4">{p.counts.kept}</td>
               <td className="pr-4">{p.counts.rejected}</td>
               <td className={`pr-4 ${p.counts.late ? 'text-warn' : ''}`}>{p.counts.late}</td>
+              <td className="py-1.5 text-right"><EditorLink prompt={p} className="py-1" /></td>
             </tr>
           ))}
         </tbody>
