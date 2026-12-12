@@ -4,6 +4,7 @@
 import type { Clip, ScheduleResponse, ScheduleSlot } from '@pulse/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { request } from './api';
+import { Hotspots } from './hotspots/Hotspots';
 import { usePanel } from './panel';
 import { card, clock, heading, Shell, useAccessKey, useServerNow } from './ui';
 
@@ -32,7 +33,7 @@ export function Analytics() {
 
   return (
     <Shell title="Analytics" now={now} live={live} error={error}>
-      <main className="mx-auto w-full max-w-5xl space-y-8 p-6">
+      <main className="mx-auto w-full max-w-6xl space-y-8 p-6">
         <p className="text-muted">
           What happened so far, in simple numbers. It updates by itself.
         </p>
@@ -68,6 +69,7 @@ export function Analytics() {
           />
         </section>
 
+        <Hotspots prompts={prompts} clips={clips} now={now} />
         <Busiest clips={clips} />
         <Artists clips={clips} slots={slots} />
       </main>

@@ -1,0 +1,43 @@
+import type { Clip, PromptDetail } from '@pulse/shared';
+import { expect, test } from 'bun:test';
+import { filming, hotspots } from '../src/hotspots/crowd';
+import { inStageFront } from '../src/hotspots/site';
+
+const prompt = (promptId: string, createdAt: number, kind: 'key' | 'random' = 'random') =>
+  ({ promptId, createdAt, showAt: createdAt + 15_000, kind, label: 'Main Stage', deliveries: [], counts: {} }) as unknown as PromptDetail;
+const clip = (id: string, promptId: string, recordedAt: number) => ({ id, promptId, recordedAt }) as Clip;
+
+const now = 1_800_000_000_000;
+const from = now - 10 * 60_000;
+
+test('only prompts fired in the window bring a crowd', () => {
+  expect(filming([prompt('old', from - 1)], [], from, now)).toHaveLength(0);
+  const crowd = filming([prompt('a', from + 1)], [], from, now);
+  expect(crowd.length).toBeGreaterThanOrEqual(900);
+  expect(crowd.length).toBeLessThan(1500);
+});
+
+test('the same prompt always gives the same crowd', () => {
+  expect(filming([prompt('a', now)], [], from, now)).toEqual(filming([prompt('a', now)], [], from, now));
+  expect(filming([prompt('a', now)], [], from, now)).not.toEqual(filming([prompt('b', now)], [], from, now));
+});
+
+test('real clips in the window join the crowd', () => {
+  const base = filming([prompt('a', now)], [], from, now).length;
+  const clips = [clip('c1', 'a', now - 1000), clip('c2', '', now - 2000), clip('c3', 'a', from - 1)];
+  expect(filming([prompt('a', now)], clips, from, now)).toHaveLength(base + 2);
+});
+
+test('hotspots stay off the stage fronts and come busiest first', () => {
+  const crowd = filming([prompt('a', now, 'key'), prompt('b', now - 60_000)], [], from, now);
+  const found = hotspots(crowd);
+  expect(found.length).toBeGreaterThan(0);
+  expect(found.length).toBeLessThanOrEqual(5);
+  for (const h of found) expect(inStageFront(h.at)).toBe(false);
+  for (let i = 1; i < found.length; i++) expect(found[i]!.people).toBeLessThanOrEqual(found[i - 1]!.people);
+  expect(found.every((h) => h.near.kind !== 'stage')).toBe(true);
+});
+
+test('no crowd, no hotspots', () => {
+  expect(hotspots([])).toEqual([]);
+});
