@@ -194,6 +194,7 @@ export function Editor() {
   }
 
   function jump(time: number) {
+    setFollow(null);
     setPlayhead(time);
     setSeek((s) => ({ time, id: (s?.id ?? 0) + 1 }));
   }
@@ -220,6 +221,8 @@ export function Editor() {
 
   function pickNight(value: string) {
     setNight(value);
+    setSeek(null);
+    setFollow(null);
     setStage('');
     setArtist('');
     setPromptId('');
@@ -366,9 +369,14 @@ export function Editor() {
           <MasterMonitor
             segments={segments}
             seek={seek}
-            follow={sync ? follow : null}
+            follow={sync && focusedClip ? follow : null}
             now={now}
             onTime={setPlayhead}
+            onLive={() => {
+              setSeek(null);
+              setFollow(null);
+              if (sync) setFocused(null);
+            }}
             sound={sound === 'master'}
             actions={<AddStageVideo accessKey={key} clips={nightClips} segments={segments} onError={setError} />}
             onScrub={(time) => {
@@ -385,7 +393,7 @@ export function Editor() {
             seek={seek}
             scrub={sync ? scrub : null}
             sync={sync}
-            covered={!focusedClip || playlistPosition(segments, focusedClip.recordedAt) !== null}
+            covered={!focusedClip || playlistPosition(segments, follow?.time ?? focusedClip.recordedAt) !== null}
             sound={sound === 'clip'}
             onSync={setSync}
             onPlayback={setFollow}

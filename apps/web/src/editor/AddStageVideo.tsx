@@ -1,5 +1,4 @@
 // Upload a stage video from a file as master footage, placed at the time it started.
-// Until the master app streams, this is how an editor gets a stage feed under the phone clips.
 import {
   API_PREFIX, KEY_HEADER, SAMPLE_DEVICE_ID,
   type Clip, type SampleSegmentRequest, type SampleVideo, type Segment,

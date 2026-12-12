@@ -153,12 +153,19 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
     // The master app records .mov; ffmpeg reads the container from the content.
     const raw = join(dataDir, 'raw', `${id}.mov`);
     await save(file, raw);
-    if (!(await toTransportStream(raw, join(dataDir, 'segments', `${id}.ts`)))) {
+    // Camera startup and saving the file take time outside the recorded frames.
+    const { hasVideo, seconds } = await probe(raw);
+    const durationMs = Math.round(seconds * 1000);
+    if (!hasVideo || !durationMs) {
       await rm(raw, { force: true });
       return c.json({ error: 'not a readable video' }, 422);
     }
+    if (!(await toTransportStream(raw, join(dataDir, 'segments', `${id}.ts`)))) {
+      await rm(raw, { force: true });
+      return c.json({ error: 'could not process recording' }, 500);
+    }
     const hasThumb = await thumbnail(raw, join(dataDir, 'thumbs', `${id}.jpg`), 0, 160);
-    store.insertSegment({ ...fields, id, file: `${id}.ts`, thumb: hasThumb ? `${id}.jpg` : null });
+    store.insertSegment({ ...fields, durationMs, id, file: `${id}.ts`, thumb: hasThumb ? `${id}.jpg` : null });
     const segment = store.findSegment(fields.deviceId, fields.seq)!;
     hub.toPanels({ type: 'segment', segment });
     return c.json(segment, 201);

@@ -1,5 +1,5 @@
 // The two screens: the master camera (live playlist) and the clip under review.
-import type { Clip, Segment } from '@pulse/shared';
+import { SEGMENT_SECONDS, type Clip, type Segment } from '@pulse/shared';
 import Hls from 'hls.js/light';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clock } from '../ui';
@@ -45,6 +45,7 @@ export function MasterMonitor(props: {
   sound: boolean;
   /** The person dragged the feed's own progress bar to this moment. */
   onScrub: (time: number) => void;
+  onLive: () => void;
   /** Extra controls in the title bar, such as adding a stage video. */
   actions?: ReactNode;
 }) {
@@ -57,30 +58,51 @@ export function MasterMonitor(props: {
     driven.current = true;
     video.current.currentTime = seconds;
   };
-  const ready = props.segments.length > 0;
+  const last = props.segments.at(-1);
+  const ready = !!last;
+  const receiving = last && props.now - (last.startedAt + last.durationMs) < 3 * SEGMENT_SECONDS * 1000;
+  const [gap, setGap] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const live = useRef(true);
+  const start = useRef(-1);
   // The player follows a growing list. Footage placed earlier in the night changes the
   // list's middle, so the player loads it again.
   const [version, setVersion] = useState(0);
-  const seen = useRef<string[]>([]);
+  const seen = useRef<Segment[]>([]);
   useEffect(() => {
-    const ids = props.segments.map((s) => s.id);
     const before = seen.current;
-    seen.current = ids;
-    if (before.length && before.some((id, i) => ids[i] !== id)) setVersion((v) => v + 1);
+    seen.current = props.segments;
+    if (!last) return;
+    const previous = before.at(-1);
+    const reordered = before.some((s, i) => props.segments[i]?.id !== s.id);
+    const resumed = previous && last.startedAt - (previous.startedAt + previous.durationMs) > SEGMENT_SECONDS * 1000;
+    if (previous && !reordered && !(live.current && resumed)) return;
+
+    // HLS normally starts several segments back, which can be before a camera outage.
+    const time = live.current ? last.startedAt : momentAt(before, video.current?.currentTime ?? 0);
+    start.current = time === null ? -1 : playlistPosition(props.segments, time) ?? -1;
+    if (previous) setVersion((v) => v + 1);
   }, [props.segments]);
 
   useEffect(() => {
     if (!ready || !video.current) return;
-    const hls = new Hls();
+    const hls = new Hls({ startPosition: start.current, liveSyncDuration: SEGMENT_SECONDS });
+    let retry: ReturnType<typeof setTimeout>;
+    setWaiting(false);
+    driven.current = start.current > 0;
     hls.on(Hls.Events.ERROR, (_, data) => {
       if (!data.fatal) return;
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
-      else setTimeout(() => hls.startLoad(), 2000);
+      else {
+        clearTimeout(retry);
+        retry = setTimeout(() => hls.loadSource('/api/master/live.m3u8'), 2000);
+      }
     });
     hls.loadSource('/api/master/live.m3u8');
     hls.attachMedia(video.current);
     player.current = hls;
     return () => {
+      clearTimeout(retry);
       player.current = null;
       hls.destroy();
     };
@@ -88,24 +110,28 @@ export function MasterMonitor(props: {
 
   const position = props.seek ? playlistPosition(props.segments, props.seek.time) : null;
   useEffect(() => {
-    if (position !== null) moveTo(position);
-    // Only a new request seeks: later segments must not pull the player back.
+    if (!props.seek) return setGap(false);
+    live.current = false;
+    setGap(position === null);
+    if (position === null) video.current?.pause();
+    else moveTo(position);
+    // A missing moment can become seekable when a queued upload arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.seek?.id]);
+  }, [props.seek?.id, position]);
 
+  const followPosition = props.follow ? playlistPosition(props.segments, props.follow.time) : null;
   useEffect(() => {
     const feed = video.current;
     if (!feed || !props.follow) return;
-    const at = playlistPosition(props.segments, props.follow.time);
-    // No footage for that moment: hold still rather than show another one.
+    const at = followPosition;
+    live.current = false;
+    setGap(at === null);
     if (at === null) return feed.pause();
     // Paused or playing, the feed shows the clip's moment; scrubbing a paused clip moves it too.
     if (Math.abs(feed.currentTime - at) > DRIFT_SECONDS) moveTo(at);
     if (!props.follow.playing) feed.pause();
     else if (feed.paused) void feed.play().catch(() => {});
-    // Segments arriving must not move the feed, only the clip does.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.follow]);
+  }, [props.follow, followPosition, ready]);
 
   // The feed autoplays, which browsers allow only muted. Its sound comes on with the first
   // click or key press on the page, or at once if there has been one.
@@ -124,14 +150,13 @@ export function MasterMonitor(props: {
     };
   }, [props.sound, ready, version]);
 
-  const last = props.segments.at(-1);
-  const receiving = last !== undefined && props.now - (last.startedAt + last.durationMs) < 30_000;
-
   function goLive() {
-    const feed = video.current;
-    // Live: the player's safe distance behind the newest segment. Otherwise the last few seconds.
-    const at = receiving ? player.current?.liveSyncPosition : feed && Number.isFinite(feed.duration) ? feed.duration - 3 : null;
-    if (feed && at != null) feed.currentTime = Math.max(0, at);
+    if (!last) return;
+    props.onLive();
+    live.current = true;
+    setGap(false);
+    const at = playlistPosition(props.segments, last.startedAt) ?? 0;
+    moveTo(receiving ? at : at + Math.max(0, last.durationMs / 1000 - 3));
     void video.current?.play().catch(() => {});
   }
 
@@ -156,23 +181,36 @@ export function MasterMonitor(props: {
           className="absolute inset-0 size-full object-contain"
           controls
           muted
-          autoPlay
+          autoPlay={!gap}
           playsInline
+          onWaiting={() => setWaiting(true)}
+          onSeeked={() => { driven.current = false; setWaiting(false); }}
+          onPlaying={() => setWaiting(false)}
+          onPause={(e) => {
+            if (e.currentTarget.readyState > 0 && !e.currentTarget.ended) live.current = false;
+          }}
           onTimeUpdate={(e) => {
             const at = player.current?.playingDate?.getTime();
-            if (at && !e.currentTarget.paused) props.onTime(at);
+            if (at && !gap && !e.currentTarget.paused) props.onTime(at);
           }}
           onSeeking={(e) => {
             if (driven.current) {
               driven.current = false;
               return;
             }
+            live.current = false;
+            setGap(false);
             const at = momentAt(props.segments, e.currentTarget.currentTime);
             if (at !== null) props.onScrub(at);
           }}
         />
       ) : (
-        <p className="text-sm text-muted">No stage footage yet. Use Add stage video above.</p>
+        <p className="text-sm text-muted">Waiting for the stage camera.</p>
+      )}
+      {ready && (gap || (waiting && !receiving)) && (
+        <p className="pointer-events-none absolute inset-0 grid place-items-center bg-black text-sm text-muted">
+          {gap ? 'No stage footage at this time.' : 'Waiting for the stage camera.'}
+        </p>
       )}
     </Screen>
   );

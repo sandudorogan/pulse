@@ -115,14 +115,16 @@ describe('master feed', () => {
   });
 
   test('remuxes segments and lists them in a playlist by start time', async () => {
-    expect((await upload('/segments', segment(2))).status).toBe(201);
+    expect((await upload('/segments', { ...segment(2), durationMs: 2250 })).status).toBe(201);
     expect((await upload('/segments', segment(1))).status).toBe(201);
     expect((await upload('/segments', segment(1))).status).toBe(200);
     const list = await get<Segment[]>('/segments');
     expect(list.map((s) => s.seq)).toEqual([1, 2]);
 
+    expect(list[1]!.durationMs).toBe(2000);
     const playlist = await (await fetch(url('/api/master/live.m3u8'), { headers })).text();
     expect(playlist).toContain('#EXT-X-PROGRAM-DATE-TIME:2026-12-12T20:00:06.000Z');
+    expect(playlist).toContain('#EXT-X-PROGRAM-DATE-TIME:2026-12-12T20:00:12.000Z\n#EXTINF:2.000,');
     expect(playlist.indexOf(list[0]!.fileUrl)).toBeLessThan(playlist.indexOf(list[1]!.fileUrl));
     const ts = new Uint8Array(await (await fetch(url(list[0]!.fileUrl), { headers })).arrayBuffer());
     expect(ts[0]).toBe(0x47); // MPEG-TS sync byte

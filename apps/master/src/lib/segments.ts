@@ -13,11 +13,15 @@ export function openQueue(deviceId: string, update: () => void) {
   const folder = new Directory(Paths.document, deviceId);
   folder.create({ idempotent: true });
   const checkpoint = new File(folder, 'sent');
-  let sent = checkpoint.exists ? Number(checkpoint.textSync()) : 0;
-  const pending = folder.list()
+  let completed = checkpoint.exists ? Number(checkpoint.textSync()) : 0;
+  const entries = folder.list();
+  const rejected = entries.filter(entry => entry.name.endsWith('.rejected'));
+  let skipped = rejected.length;
+  for (const file of rejected) completed = Math.max(completed, Number(file.name.split('-')[0]));
+  const pending = entries
     .filter((entry): entry is File => entry instanceof File && entry.name.endsWith('.mov'))
     .sort((a, b) => Number(fields(a, deviceId).seq) - Number(fields(b, deviceId).seq));
-  while (pending.length && Number(fields(pending[0], deviceId).seq) <= sent) pending.shift()!.delete();
+  while (pending.length && Number(fields(pending[0], deviceId).seq) <= completed) pending.shift()!.delete();
 
   let target: ReturnType<typeof endpoint> | undefined;
   let uploading = false;
@@ -36,11 +40,17 @@ export function openQueue(deviceId: string, update: () => void) {
           headers: target.headers, httpMethod: 'POST', uploadType: UploadType.MULTIPART,
           fieldName: 'file', mimeType: 'video/quicktime', parameters: { ...parameters },
         });
-        if (result.status < 200 || result.status >= 300) throw new Error();
-        checkpoint.writeSync(parameters.seq);
-        file.delete();
+        if (result.status === 422) {
+          // Keep the unreadable recording without blocking later uploads.
+          file.rename(file.name + '.rejected');
+          skipped++;
+        } else {
+          if (result.status < 200 || result.status >= 300) throw new Error();
+          checkpoint.writeSync(parameters.seq);
+          file.delete();
+        }
         pending.shift();
-        sent = Number(parameters.seq);
+        completed = Number(parameters.seq);
         failures = 0;
         update();
       }
@@ -64,7 +74,7 @@ export function openQueue(deviceId: string, update: () => void) {
       void drain();
     },
     save(uri: string, startedAt: number, durationMs: number) {
-      const seq = sent + pending.length + 1;
+      const seq = completed + pending.length + 1;
       const file = new File(folder, `${seq}-${startedAt}-${durationMs}.mov`);
       new File(uri).moveSync(file);
       pending.push(file);
@@ -72,8 +82,9 @@ export function openQueue(deviceId: string, update: () => void) {
       void drain();
     },
     status() {
+      const sent = completed - skipped;
       const link = retry ? 'Mac · retrying' : uploading ? 'Sending to Mac' : sent ? 'Mac · delivered' : 'Mac · ready';
-      return { sent, recorded: sent + pending.length, link };
+      return { sent, skipped, recorded: completed + pending.length, link };
     },
   };
 }

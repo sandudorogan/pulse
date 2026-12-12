@@ -24,7 +24,7 @@ export function Recorder({ offset, queue, recording, lock }: {
   const [ready, setReady] = useState(false);
   const [now, tick] = useState(Date.now);
   const [error, fail] = useState('');
-  const { sent, recorded, link } = queue.status();
+  const { sent, skipped, recorded, link } = queue.status();
 
   useEffect(() => { clock.current = offset; }, [offset]);
   useEffect(() => {
@@ -82,6 +82,7 @@ export function Recorder({ offset, queue, recording, lock }: {
     <View style={s.row}>
       <View style={[s.row, s.bar, { flexShrink: 1, flexWrap: 'wrap' }]}>
         <Text style={[s.body, s.numbers]}>{sent} / {recorded} sent</Text>
+        {skipped > 0 && <Text style={s.error}>{skipped} unreadable</Text>}
         <Text style={s.body}>{battery < 0 ? 'Battery unknown' : `${Math.round(battery * 100)}% battery`}</Text>
         <Text style={s.body}>{(Paths.availableDiskSpace / 1e9).toFixed(1)} GB free</Text>
       </View>
