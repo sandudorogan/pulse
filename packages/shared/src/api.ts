@@ -88,6 +88,12 @@ export interface SegmentUploadFields {
   durationMs: string;
 }
 // GET /segments -> Segment[]          GET /master/live.m3u8 -> HLS playlist
+
+// GET /segments/sample -> SampleVideo, or 404 when the server has no sample stage video.
+export interface SampleVideo { durationMs: number }
+// POST /segments/sample -> Segment (201): the server's own sample video as master footage,
+// filed under SAMPLE_DEVICE_ID. Each call adds one more segment.
+export interface SampleSegmentRequest { startedAt: number }
 export type SegmentResponse = Segment;
 
 // POST /schedule/import
