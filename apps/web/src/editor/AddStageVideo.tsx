@@ -1,12 +1,20 @@
 // Upload a stage video from a file as master footage, placed at the time it started.
 // Until the master app streams, this is how an editor gets a stage feed under the phone clips.
-import { API_PREFIX, KEY_HEADER, type Clip, type Segment } from '@pulse/shared';
+import {
+  API_PREFIX, KEY_HEADER, SAMPLE_DEVICE_ID,
+  type Clip, type SampleSegmentRequest, type SampleVideo, type Segment,
+} from '@pulse/shared';
 import { useRef, useState } from 'react';
 import { control } from '../ui';
 
-const DEVICE = 'web-stage-upload';
-// Two minutes of concert footage (Mixkit free licence) shipped with the app, for a night with no camera.
-const SAMPLE = '/sample-stage.mp4';
+/** A file from this computer, or (file null) the two minutes of sample concert footage that
+ * ship with the app (Mixkit free licence). The server adds its own copy of the sample, so the
+ * 8 MB never travels to the browser and back. */
+interface Picked {
+  name: string;
+  file: File | null;
+  lengthMs: number;
+}
 
 /** Local date and time to the second, as a datetime-local input takes it. */
 function toLocalInput(ms: number): string {
@@ -42,16 +50,19 @@ function guessStart(clips: Clip[], segments: Segment[], lengthMs: number): numbe
 
 export function AddStageVideo(props: { accessKey: string; clips: Clip[]; segments: Segment[]; onError: (message: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const [picked, setPicked] = useState<{ file: File; lengthMs: number } | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
   const [start, setStart] = useState('');
   const [busy, setBusy] = useState(false);
+
+  function open(next: Picked) {
+    setPicked(next);
+    setStart(toLocalInput(guessStart(props.clips, props.segments, next.lengthMs)));
+  }
 
   async function choose(file: File | undefined) {
     if (!file) return;
     try {
-      const lengthMs = await lengthOf(file);
-      setPicked({ file, lengthMs });
-      setStart(toLocalInput(guessStart(props.clips, props.segments, lengthMs)));
+      open({ name: file.name, file, lengthMs: await lengthOf(file) });
     } catch (e) {
       props.onError((e as Error).message);
     }
@@ -60,9 +71,12 @@ export function AddStageVideo(props: { accessKey: string; clips: Clip[]; segment
   async function pickSample() {
     setBusy(true);
     try {
-      const res = await fetch(SAMPLE);
-      if (!res.ok) throw new Error(`Sample video missing (${res.status})`);
-      await choose(new File([await res.blob()], 'sample-stage.mp4', { type: 'video/mp4' }));
+      const res = await fetch(`${API_PREFIX}/segments/sample`, { headers: { [KEY_HEADER]: props.accessKey } });
+      if (res.status === 401) throw new Error('Wrong access key');
+      if (res.status === 404) throw new Error('This server has no sample video. Rebuild the web app on it, then try again.');
+      if (!res.ok) throw new Error(`Server answered ${res.status}`);
+      const { durationMs } = (await res.json()) as SampleVideo;
+      open({ name: 'Sample concert footage', file: null, lengthMs: durationMs });
     } catch (e) {
       props.onError((e as Error).message);
     } finally {
@@ -77,16 +91,31 @@ export function AddStageVideo(props: { accessKey: string; clips: Clip[]; segment
     setBusy(true);
     try {
       const headers = { [KEY_HEADER]: props.accessKey };
+      if (!picked.file) {
+        const body: SampleSegmentRequest = { startedAt };
+        const res = await fetch(`${API_PREFIX}/segments/sample`, {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) {
+          const why = (await res.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(why?.error ?? `Server answered ${res.status}`);
+        }
+        setPicked(null);
+        props.onError('');
+        return;
+      }
       const device = await fetch(`${API_PREFIX}/devices`, {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify({ id: DEVICE, platform: 'ios', role: 'master', name: 'Uploaded stage video', clockOffsetMs: 0 }),
+        body: JSON.stringify({ id: SAMPLE_DEVICE_ID, platform: 'ios', role: 'master', name: 'Uploaded stage video', clockOffsetMs: 0 }),
       });
       if (!device.ok) throw new Error(device.status === 401 ? 'Wrong access key' : `Server answered ${device.status}`);
       const form = new FormData();
       // A new number per upload, so the server never takes it for one it already has.
       form.append('seq', String(Date.now()));
-      form.append('deviceId', DEVICE);
+      form.append('deviceId', SAMPLE_DEVICE_ID);
       form.append('startedAt', String(startedAt));
       form.append('durationMs', String(picked.lengthMs));
       form.append('file', picked.file, picked.file.name);
@@ -118,7 +147,7 @@ export function AddStageVideo(props: { accessKey: string; clips: Clip[]; segment
         onClick={() => void pickSample()}
         title="Use two minutes of sample concert footage as the stage feed"
       >
-        + Sample
+        {busy && !picked ? 'Loading sample…' : '+ Sample'}
       </button>
       <input
         ref={input}
@@ -137,7 +166,7 @@ export function AddStageVideo(props: { accessKey: string; clips: Clip[]; segment
           className="absolute inset-x-3 top-11 z-20 space-y-3 rounded-xl border border-line bg-surface-2 p-3 text-sm normal-case tracking-normal text-ink shadow-xl"
         >
           <p className="truncate">
-            {picked.file.name} <span className="text-muted">· {minutes}</span>
+            {picked.name} <span className="text-muted">· {minutes}</span>
           </p>
           <label className="flex flex-wrap items-center gap-2">
             <span className="text-muted">Started at</span>
@@ -146,7 +175,7 @@ export function AddStageVideo(props: { accessKey: string; clips: Clip[]; segment
           <p className="text-xs text-muted">Set to just before the first phone clip with no stage footage. Adjust to when the camera started.</p>
           <div className="flex gap-2">
             <button type="button" disabled={busy} onClick={() => void upload()} className="rounded-full bg-accent px-4 py-1.5 font-bold text-base disabled:opacity-50">
-              {busy ? 'Uploading…' : 'Add to master'}
+              {busy ? (picked.file ? 'Uploading…' : 'Adding…') : 'Add to master'}
             </button>
             <button type="button" disabled={busy} onClick={() => setPicked(null)} className="rounded-full border border-line px-4 py-1.5">
               Cancel

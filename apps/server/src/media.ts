@@ -2,12 +2,12 @@
 import { mkdirSync } from 'node:fs';
 import { rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { LATE_AFTER_SECONDS, type ScheduleImportResponse } from '@pulse/shared';
+import { LATE_AFTER_SECONDS, SAMPLE_DEVICE_ID, type SampleVideo, type ScheduleImportResponse } from '@pulse/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { ClipChecker } from './clipCheck';
 import type { Store } from './db';
-import { thumbnail, toTransportStream } from './ffmpeg';
+import { probe, thumbnail, toTransportStream } from './ffmpeg';
 import type { Hub } from './hub';
 import { isDate, toServerTimeOnNight } from './schedule';
 
@@ -31,6 +31,9 @@ const segmentFields = z.object({
   startedAt: wholeNumber,
   durationMs: wholeNumber,
 });
+const sampleBody = z.object({ startedAt: wholeNumber });
+/** Shipped in apps/web/public, so it sits in the built web folder the server already serves. */
+const SAMPLE_FILE = 'sample-stage.mp4';
 const clipQuery = z.object({
   promptId: z.string().optional(),
   from: z.coerce.number().optional(),
@@ -76,9 +79,21 @@ async function save(file: Blob, path: string) {
   await rename(part, path);
 }
 
-export function createMedia(store: Store, hub: Hub, dataDir: string, checker: ClipChecker) {
+export function createMedia(store: Store, hub: Hub, dataDir: string, checker: ClipChecker, webDir: string | null) {
   for (const folder of FOLDERS) mkdirSync(join(dataDir, folder), { recursive: true });
   const api = new Hono();
+
+  const sample = webDir ? join(webDir, SAMPLE_FILE) : null;
+  let sampleMs: number | undefined;
+  /** The sample's length in ms, or null when this server has no readable sample. */
+  async function sampleLength(): Promise<number | null> {
+    if (!sample || !(await Bun.file(sample).exists())) return null;
+    if (sampleMs === undefined) {
+      const { hasVideo, seconds } = await probe(sample);
+      sampleMs = hasVideo ? Math.round(seconds * 1000) : 0;
+    }
+    return sampleMs || null;
+  }
 
   api.post('/clips', async (c) => {
     const upload = await form(c.req, clipFields);
@@ -150,6 +165,43 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
   });
 
   api.get('/segments', (c) => c.json(store.listSegments()));
+
+  // The editor's "+ Sample": the server files its own copy, so the video never makes the
+  // round trip to the browser, which took minutes through a tunnel.
+  api.get('/segments/sample', async (c) => {
+    const durationMs = await sampleLength();
+    if (!durationMs) return c.json({ error: 'no sample video on this server' }, 404);
+    return c.json({ durationMs } satisfies SampleVideo);
+  });
+
+  api.post('/segments/sample', async (c) => {
+    const durationMs = await sampleLength();
+    if (!sample || !durationMs) return c.json({ error: 'no sample video on this server' }, 404);
+    const body = sampleBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: z.prettifyError(body.error) }, 400);
+
+    if (store.getDevice(SAMPLE_DEVICE_ID)?.role !== 'master') {
+      store.upsertDevice(
+        { id: SAMPLE_DEVICE_ID, platform: 'ios', role: 'master', name: 'Uploaded stage video', clockOffsetMs: 0 },
+        Date.now(),
+      );
+    }
+    const id = crypto.randomUUID();
+    if (!(await toTransportStream(sample, join(dataDir, 'segments', `${id}.ts`)))) {
+      return c.json({ error: 'the sample video could not be read' }, 500);
+    }
+    const hasThumb = await thumbnail(sample, join(dataDir, 'thumbs', `${id}.jpg`), 0, 160);
+    // A new number per call, so a second click adds a second copy.
+    let seq = Date.now();
+    while (store.findSegment(SAMPLE_DEVICE_ID, seq)) seq++;
+    store.insertSegment({
+      id, deviceId: SAMPLE_DEVICE_ID, seq, startedAt: body.data.startedAt, durationMs,
+      file: `${id}.ts`, thumb: hasThumb ? `${id}.jpg` : null,
+    });
+    const segment = store.findSegment(SAMPLE_DEVICE_ID, seq)!;
+    hub.toPanels({ type: 'segment', segment });
+    return c.json(segment, 201);
+  });
 
   api.get('/master/live.m3u8', (c) => {
     const segments = store.listSegments();

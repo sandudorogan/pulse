@@ -41,6 +41,8 @@ export function MasterMonitor(props: {
   follow: Follow | null;
   now: number;
   onTime: (time: number) => void;
+  /** True when the feed, not the clip, plays its sound. */
+  sound: boolean;
   /** The person dragged the feed's own progress bar to this moment. */
   onScrub: (time: number) => void;
   /** Extra controls in the title bar, such as adding a stage video. */
@@ -104,6 +106,23 @@ export function MasterMonitor(props: {
     // Segments arriving must not move the feed, only the clip does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.follow]);
+
+  // The feed autoplays, which browsers allow only muted. Its sound comes on with the first
+  // click or key press on the page, or at once if there has been one.
+  useEffect(() => {
+    const feed = video.current;
+    if (!feed) return;
+    const apply = () => {
+      feed.muted = !props.sound;
+    };
+    if (!props.sound || navigator.userActivation?.hasBeenActive !== false) return apply();
+    addEventListener('pointerdown', apply, { once: true });
+    addEventListener('keydown', apply, { once: true });
+    return () => {
+      removeEventListener('pointerdown', apply);
+      removeEventListener('keydown', apply);
+    };
+  }, [props.sound, ready, version]);
 
   const last = props.segments.at(-1);
   const receiving = last !== undefined && props.now - (last.startedAt + last.durationMs) < 30_000;
@@ -169,8 +188,10 @@ function checkNote(clip: Clip | null): string | null {
   return reasons ? `Automatic check · ${reasons}` : null;
 }
 
-export function ClipMonitor({ clip, seek, scrub, sync, covered, onSync, onPlayback }: {
+export function ClipMonitor({ clip, seek, scrub, sync, covered, sound, onSync, onPlayback }: {
   clip: Clip | null;
+  /** True when the clip, not the feed, plays its sound. */
+  sound: boolean;
   seek: Seek | null;
   /** The feed was scrubbed to this moment: show it too, if this clip covers it. */
   scrub: Seek | null;
@@ -259,6 +280,7 @@ export function ClipMonitor({ clip, seek, scrub, sync, covered, onSync, onPlayba
           id="clip-player"
           className="absolute inset-0 size-full object-contain"
           src={clip.fileUrl}
+          muted={!sound}
           controls
           playsInline
           onPlay={() => report(true)}

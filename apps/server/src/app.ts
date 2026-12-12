@@ -70,7 +70,7 @@ export function createApp({ key, store, hub, dispatcher, checker, dataDir, webDi
     if (d) hub.toPanels({ type: 'device', device: withLive(d) });
   };
 
-  const media = createMedia(store, hub, dataDir, checker);
+  const media = createMedia(store, hub, dataDir, checker, webDir);
 
   // Video and image tags cannot send headers, so reading also accepts the key as a cookie.
   // Writes still need the header, which another site cannot set.

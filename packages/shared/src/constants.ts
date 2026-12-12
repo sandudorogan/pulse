@@ -19,5 +19,7 @@ export const KEY_HEADER = 'x-pulse-key';
 export const URL_SCHEME = 'pulse';
 export const APP_ID = 'app.festivalpulse.demo';
 export const MASTER_APP_ID = 'app.festivalpulse.demo.master';
+/** The master device that stage videos added from the editor are filed under. */
+export const SAMPLE_DEVICE_ID = 'web-stage-upload';
 export const ANDROID_CHANNEL_ID = 'pulse_prompt';
 export const LIVE_ACTIVITY_NAME = 'PulseCountdown';

@@ -23,6 +23,10 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 
 const PICKS_KEY = 'pulse-selected-clips';
 const BIN_KEY = 'pulse-bin';
+const SOUND_KEY = 'pulse-sound';
+
+/** Which monitor plays its sound. The stage camera's sound is the better one, so it is the default. */
+type Sound = 'master' | 'clip';
 
 export function Editor() {
   const [key, setKey] = useAccessKey();
@@ -52,6 +56,11 @@ export function Editor() {
   const [focused, setFocused] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [help, setHelp] = useState(false);
+  const [sound, setSound] = useState<Sound>(() => (localStorage.getItem(SOUND_KEY) === 'clip' ? 'clip' : 'master'));
+  const chooseSound = (next: Sound) => {
+    setSound(next);
+    localStorage.setItem(SOUND_KEY, next);
+  };
   // The clips you work with, picked from the library. Kept in this browser.
   const [picks, setPicks] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(PICKS_KEY) ?? '[]') as string[]));
   const [bin, setBin] = useState<'selected' | 'library'>(() => (localStorage.getItem(BIN_KEY) === 'library' || !picks.size ? 'library' : 'selected'));
@@ -343,6 +352,7 @@ export function Editor() {
             <option value="">All</option>
             {nightPrompts.map((p) => <option key={p.promptId} value={p.promptId}>{clock(p.showAt)} · {p.label}</option>)}
           </Pick>
+          <SoundSwitch value={sound} onChange={chooseSound} />
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -352,6 +362,7 @@ export function Editor() {
             follow={sync ? follow : null}
             now={now}
             onTime={setPlayhead}
+            sound={sound === 'master'}
             actions={<AddStageVideo accessKey={key} clips={nightClips} segments={segments} onError={setError} />}
             onScrub={(time) => {
               setPlayhead(time);
@@ -367,6 +378,7 @@ export function Editor() {
             scrub={sync ? scrub : null}
             sync={sync}
             covered={!focusedClip || playlistPosition(segments, focusedClip.recordedAt) !== null}
+            sound={sound === 'clip'}
             onSync={setSync}
             onPlayback={setFollow}
           />
@@ -508,6 +520,26 @@ export function Editor() {
         </button>
       </footer>
     </Shell>
+  );
+}
+
+function SoundSwitch({ value, onChange }: { value: Sound; onChange: (next: Sound) => void }) {
+  return (
+    <div role="group" aria-label="Sound from" className="flex items-center gap-1 rounded-full border border-line bg-panel py-1 pr-1 pl-4 text-sm">
+      <span className="mr-1">Sound</span>
+      {(['master', 'clip'] as const).map((which) => (
+        <button
+          key={which}
+          type="button"
+          aria-pressed={value === which}
+          title={which === 'master' ? 'Hear the stage camera' : 'Hear the phone clip'}
+          className={`rounded-full px-3 py-1 ${value === which ? 'bg-accent font-bold text-base' : 'text-muted hover:text-ink'}`}
+          onClick={() => onChange(which)}
+        >
+          {which === 'master' ? 'Master' : 'Clip'}
+        </button>
+      ))}
+    </div>
   );
 }
 
