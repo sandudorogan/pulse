@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AppState, FlatList, StyleSheet, Text, View } from 'react-native';
+import { AppState, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import type { ScheduleSlot } from '@pulse/shared';
 import { api, scheduleEvents } from './session';
 import { useStore } from './state';
@@ -150,14 +150,19 @@ function Clip({ clip, event }: { clip: QueuedClip; event?: ScheduleSlot }) {
   const seconds = Math.round(durationMs / 1000);
   const title = event?.artist ?? label;
   return (
-    <View style={styles.clip} accessible accessibilityLabel={`Video ${title}, ${seconds} seconds`}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Play video ${title}, ${seconds} seconds`}
+      onPress={() => router.push({ pathname: '/clip/[id]', params: { id: clip.id } })}
+      style={({ pressed }) => [styles.clip, pressed && { opacity: 0.8 }]}
+    >
       {frame && <Image source={frame} style={StyleSheet.absoluteFill} />}
       <Stamp at={clip.recordedAt} />
       <View style={s.row}>
         {!!title && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{title}</Text>}
         <Text style={[styles.caption, styles.duration]}>{clip.late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
