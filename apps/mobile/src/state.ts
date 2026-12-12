@@ -36,7 +36,9 @@ const FILE = 'pulse-state.json';
 const defaults: Persisted = {
   deviceId: '',
   settings: {
-    serverUrl: 'http://192.168.1.10:8787',
+    // Over USB: `adb reverse tcp:8787 tcp:8787` makes this the dev server.
+    // On the day: the tunnel address, typed in the hidden settings screen.
+    serverUrl: 'http://localhost:8787',
     key: 'dev',
     deviceName: `${Platform.OS}-${Math.random().toString(36).slice(2, 6)}`,
     keepAwake: true,

@@ -1,17 +1,18 @@
 // Platform countdowns outside the app's own screen.
 // Android: the native notification module (tech spec 7).
-// iPhone: the Live Activity, owned by part B in apps/mobile/widgets. Part B
-// registers it with registerLiveActivity() from a file imported in index.ts.
+// iPhone: the Live Activity, owned by part B in apps/mobile/widgets.
 import { Platform } from 'react-native';
 import type { PromptForDevice } from '@pulse/shared';
 import { PulseCountdown } from '../modules/pulse-countdown';
+import { liveActivity as widgetsLiveActivity } from '../widgets';
 
 export interface LiveActivityImpl {
   start(prompt: PromptForDevice): void;
   endAll(): void;
 }
 
-let liveActivity: LiveActivityImpl | null = null;
+// Part B's Live Activity (apps/mobile/widgets). It is a no-op off iPhone.
+let liveActivity: LiveActivityImpl | null = widgetsLiveActivity;
 
 export function registerLiveActivity(impl: LiveActivityImpl): void {
   liveActivity = impl;
