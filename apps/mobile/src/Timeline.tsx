@@ -59,7 +59,7 @@ function time(ms: number) {
 }
 
 export default function Timeline({ now, children }: { now: number; children: ReactNode }) {
-  const { top, bottom } = useSafeAreaInsets();
+  const { bottom } = useSafeAreaInsets();
   const slots = useSchedule();
   const clips = useClips();
   const grouped = useStore((st) => st.settings.groupVideosByEvent);
@@ -70,9 +70,9 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   return (
     <FlatList
       data={rows}
-      contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: top + 72, paddingBottom: bottom + 96 }}
+      contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom + 96 }}
       ListHeaderComponent={
-        <View style={{ gap: space.gap, marginBottom: space.gap }}>
+        <View style={{ gap: space.md, marginBottom: space.md }}>
           {children}
           <Text style={s.title}>Timeline</Text>
           {!slots.length && !clips.length && <Text style={s.dim}>The timetable shows up here once the organisers publish it.</Text>}
@@ -84,7 +84,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
         const content = 'slot' in item
           ? <Slot slot={item.slot} videos={item.videos} inline={!grouped} active={item.at <= now && now < item.slot.endsAt} />
           : 'clip' in item ? <Clip clip={item.clip} event={item.event} />
-          : <View style={[s.row, grouped && { paddingLeft: space.gap }]}>
+          : <View style={[s.row, grouped && { paddingLeft: space.md }]}>
               <Stamp at={now} dot={grouped} />
               <Text style={[styles.title, { color: color.accent }]}>Now</Text>
               <View style={{ flex: 1, height: 1, backgroundColor: color.accent }} />
@@ -92,7 +92,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
 
         if (grouped) return (
           <View>
-            {date && <Text style={[s.dim, { marginBottom: space.sm }]}>{day.format(item.at)}</Text>}
+            {date && <Text style={[s.dim, styles.date]}>{day.format(item.at)}</Text>}
             {content}
             {!last && <View style={styles.line} />}
           </View>
@@ -103,14 +103,14 @@ export default function Timeline({ now, children }: { now: number; children: Rea
         const end = !event || event !== owners[index + 1];
         return (
           <View>
-            {date && <Text style={[s.dim, styles.date, !start && styles.surface]}>{day.format(item.at)}</Text>}
+            {date && <Text style={[s.dim, styles.date, { paddingLeft: space.xl }, !start && styles.surface]}>{day.format(item.at)}</Text>}
             <View style={[event && styles.surface, start && styles.start, end && styles.end]}>
               <View style={styles.entry}>
                 {!('clip' in item) && <View style={[styles.dot, styles.node]} />}
                 {content}
               </View>
             </View>
-            {!last && end && <View style={{ height: space.gap }} />}
+            {!last && end && <View style={{ height: space.lg + space.sm }} />}
             <View pointerEvents="none" style={styles.rail} />
           </View>
         );
@@ -146,7 +146,7 @@ function Slot({ slot, videos, active, inline }: { inline: boolean; slot: Schedul
             data={videos}
             initialNumToRender={3}
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: space.sm }}
+            contentContainerStyle={{ gap: space.gap }}
             renderItem={({ item }) => <Clip clip={item} event={slot} thumbnail />}
           />
         </>
@@ -201,13 +201,13 @@ function Clip({ clip, event, thumbnail }: { clip: QueuedClip; event?: ScheduleSl
 }
 
 const styles = StyleSheet.create({
-  line: { marginLeft: 25, height: 24, width: 3, backgroundColor: color.accent },
+  line: { marginLeft: 29, height: space.xl, width: 2, backgroundColor: color.accent },
   stamp: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start',
     backgroundColor: color.scrim, borderRadius: radius.pill, paddingVertical: space.xs, paddingHorizontal: space.sm,
   },
-  time: { fontSize: font.caption, fontVariant: ['tabular-nums'], color: color.text, opacity: 0.8 },
-  slot: { padding: space.gap, gap: space.sm },
+  time: { fontSize: font.small, fontWeight: '600', fontVariant: ['tabular-nums'], color: color.text },
+  slot: { gap: space.gap },
   stage: { flex: 1, textAlign: 'right', fontSize: font.small, color: color.textDim },
   dot: { width: 12, height: 12, borderRadius: radius.pill, backgroundColor: color.accent },
   title: { color: color.text, fontSize: font.body, fontWeight: '700' },
@@ -215,12 +215,12 @@ const styles = StyleSheet.create({
     aspectRatio: 1.8, backgroundColor: color.surfaceHigh, borderRadius: radius.md, overflow: 'hidden',
     justifyContent: 'space-between', padding: space.gap,
   },
-  date: { paddingLeft: space.xl, paddingVertical: space.sm },
+  date: { paddingBottom: space.gap, fontWeight: '600' },
   surface: { backgroundColor: color.surface },
   start: { borderTopLeftRadius: radius.md, borderTopRightRadius: radius.md },
-  end: { borderBottomLeftRadius: radius.md, borderBottomRightRadius: radius.md, paddingBottom: space.gap },
+  end: { borderBottomLeftRadius: radius.md, borderBottomRightRadius: radius.md, paddingBottom: space.md },
   inline: { padding: 0, borderWidth: 0 },
-  entry: { marginLeft: space.xl, marginRight: space.gap, marginTop: space.gap },
+  entry: { marginLeft: space.xl, marginRight: space.md, marginTop: space.md },
   rail: { position: 'absolute', top: 0, bottom: 0, left: space.md - 1, width: 2, backgroundColor: color.accent },
   node: { position: 'absolute', left: -space.md - 6, top: 6 },
   thumbnail: { width: 144, aspectRatio: 1.3, padding: space.sm, borderRadius: radius.sm },

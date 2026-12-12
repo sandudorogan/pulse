@@ -10,7 +10,7 @@ import Timeline from '../Timeline';
 import { openPrompt, RECORD_NOW } from '../session';
 import { useStore } from '../state';
 import { theme } from '../theme';
-import { Dot, s } from '../ui';
+import { s } from '../ui';
 
 export default function Home() {
   const { top, bottom } = useSafeAreaInsets();
@@ -29,20 +29,16 @@ export default function Home() {
 
   return (
     <View style={s.screen}>
-      <Timeline now={now}>
-        <JoinCard />
-        {lastError && !connected && <Text style={[s.dim, { color: theme.color.danger }]}>{lastError}</Text>}
-      </Timeline>
-      <View pointerEvents="box-none" style={[s.row, styles.header, { top }]}>
-        <Text pointerEvents="none" style={[s.hero, styles.logo]}>NIBIRU</Text>
-        <View pointerEvents="none" style={[s.row, styles.status]}>
-          <Dot on={connected} />
-          <Text style={styles.statusText}>{connected ? 'Live' : 'Offline'}</Text>
-        </View>
+      <View style={[s.row, styles.header, { paddingTop: top + theme.space.sm }]}>
+        <Text style={[s.hero, styles.logo]}>NIBIRU</Text>
         <Pressable style={styles.settings} hitSlop={4} accessibilityRole="button" accessibilityLabel="Settings" onPress={() => setSettingsOpen(true)}>
           <Text style={s.title}>⚙︎</Text>
         </Pressable>
       </View>
+      <Timeline now={now}>
+        <JoinCard />
+        {lastError && !connected && <Text style={[s.dim, { color: theme.color.danger }]}>{lastError}</Text>}
+      </Timeline>
       {joined && (
         <Pressable
           accessibilityRole="button"
@@ -63,18 +59,10 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
-  header: { position: 'absolute', left: theme.space.lg, right: theme.space.lg, paddingVertical: theme.space.md },
-  logo: {
-    flex: 1, color: theme.color.accent, textShadowColor: theme.color.bg,
-    textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 },
-  },
-  status: {
-    backgroundColor: theme.color.scrim, borderRadius: theme.radius.pill,
-    paddingHorizontal: theme.space.gap, paddingVertical: theme.space.sm,
-  },
-  statusText: { color: theme.color.text, fontSize: theme.font.small },
+  header: { paddingHorizontal: theme.space.lg, paddingBottom: theme.space.md },
+  logo: { flex: 1, color: theme.color.accent },
   settings: {
-    width: 40, height: 40, borderRadius: theme.radius.pill, backgroundColor: theme.color.scrim,
+    width: 40, height: 40, borderRadius: theme.radius.md, backgroundColor: theme.color.surface,
     alignItems: 'center', justifyContent: 'center',
   },
   record: {
