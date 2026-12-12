@@ -1,6 +1,6 @@
 # apps/mobile: notes for agent A
 
-Read [AGENTS.md](AGENTS.md) for Expo rules, and the root [CLAUDE.md](../../CLAUDE.md) and [docs/team.md](../../docs/team.md) for the team setup. This file records what part A built, how it was checked, and what is still open. Last updated 12 Dec 2026, at `main` `80b148e`.
+Read [AGENTS.md](AGENTS.md) for Expo rules, and the root [CLAUDE.md](../../CLAUDE.md) and [docs/team.md](../../docs/team.md) for the team setup. This file records what part A built, how it was checked, and what is still open. Last updated 12 Dec 2026, at `main` `5c71f19`.
 
 ## What is built
 
@@ -8,7 +8,8 @@ Read [AGENTS.md](AGENTS.md) for Expo rules, and the root [CLAUDE.md](../../CLAUD
 |---|---|---|
 | Shared client: REST, clock sync, WebSocket | `packages/app-kit/src/*` | Done. `PulseApi` uploads a `Blob` (`new File(uri)` from expo-file-system), as Expo's `fetch` requires. |
 | Store, session, push token, prompt handling | `src/state.ts`, `src/session.ts` | Done. Android registers its FCM token on start. An iPhone gets prompts over the WebSocket only. |
-| Home timeline, Join card, settings sheet | `src/Timeline.tsx`, `src/JoinCard.tsx`, `src/SettingsSheet.tsx`, `src/app/index.tsx` | Built by B (#25). Two views only: Home and Record. Home shows local video thumbnails. The floating camera opens the active prompt or `/prompt/now`. |
+| Home timeline, Join card, settings sheet | `src/Timeline.tsx`, `src/JoinCard.tsx`, `src/SettingsSheet.tsx`, `src/app/index.tsx` | Built by B (#25). Two views only: Home and Record. Home shows **only this phone's clips** (local thumbnails; tap to play, `src/app/clip/[id].tsx`). The user decided this: other people's clips and the author show only in the web editor. The floating camera opens the active prompt or `/prompt/now`. |
+| Connect link | `src/app/connect.tsx`, `scripts/connect-qr.mjs` | `pulse://connect?server=…&key=…&name=…` asks, then saves the server, key and device name and reconnects. `node apps/mobile/scripts/connect-qr.mjs <server> <key> [name]` prints it as a QR code locally (toqr from the Expo CLI). The key must never go into an online QR generator, GitHub or chat. |
 | Record | `src/app/prompt/[id].tsx` | "Get ready" until 10 s before `showAt`, then 10 to 0 with a heavy haptic each second. Holding the screen records. The countdown exists to give the attendee time to film, so recording may start at any point during it ("Hold to start now"): this is intended, not a bug. Max 10 s, under 2 s is discarded. It returns to Home after the clip is queued. |
 | Upload queue | `src/uploads.ts` | On disk (`pulse-clips.json`, `documents/clips/`). Retries back off at 2, 5, 15 and 30 s, then every 60 s. A 4xx answer (except 408 and 429) marks the clip `rejected`. Manual retries are in Settings. |
 | FCM background task | `src/tasks.ts` | Reads the data message from `data.dataString`, starts the native countdown, then acks `received`. It passes `vibrate: false` when the app is in the foreground. |
@@ -32,13 +33,14 @@ All of this passed (details in #21 and #25):
 1. Start the local server from the repo root. The service-account JSON stays outside the repo, for example in Downloads:
    `PULSE_KEY=dev DATA_DIR=<scratch dir> FCM_SERVICE_ACCOUNT=<path to adminsdk json> bun apps/server/src/index.ts`
    It must print `Android push: on`.
-2. Start Metro from `apps/mobile`: `CI=1 bun x expo start --dev-client --port 8081`.
-3. Connect the phone by USB, then forward both ports: `adb reverse tcp:8081 tcp:8081` and `adb reverse tcp:8787 tcp:8787`. The app's default server is `http://localhost:8787` with key `dev`.
+2. Start Metro from `apps/mobile`: `bun x expo start --dev-client --port 8081`. Never with `CI=1`: that turns file watching off, and Metro then serves stale code.
+3. Connect the phone by USB, then forward both ports: `adb reverse tcp:8081 tcp:8081` and `adb reverse tcp:8787 tcp:8787`. The app's default server is `http://localhost:8787` with key `dev`, **but the user's Galaxy stays on the shared server `https://pulse.dorogans.com`**: never repoint it to localhost or send it a connect link. Test local-only features with a fake device made with curl, or in the web editor.
 4. Open the dev client: `adb shell am start -a android.intent.action.VIEW -d "exp+festival-pulse://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081"`.
 5. Fire a prompt: `curl -X POST -H "x-pulse-key: dev" -H "content-type: application/json" -d '{"kind":"key","label":"Main Stage","leadSeconds":20}' http://localhost:8787/api/prompts`.
 
 ## Gotchas
 
+- The shared server's key is the user's to type. Never type it on the phone or paste it anywhere.
 - **Metro misses changes after `git rebase` or `git pull`** and keeps serving old modules (an "Unable to resolve" error, or an old UI). Restart it with `--clear`.
 - **Native changes need a new EAS build.** JS-only changes don't: Metro serves them. The venue network is slow, so batch native changes and run one build at the end. Download the APK with a resumable `curl -L -C -` loop, then run `adb install -r`.
 - The local Gradle build is not practical here, because it wants the NDK (about 1 GB).
