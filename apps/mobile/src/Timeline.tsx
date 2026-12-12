@@ -6,6 +6,7 @@ import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { router, useIsFocused } from 'expo-router';
 import type { ScheduleSlot } from '@pulse/shared';
 import { groupClips } from './groupClips';
+import { timelineRows } from './timelineRows';
 import { api, scheduleEvents } from './session';
 import { useStore } from './state';
 import { readJsonArray, writeJson } from './storage';
@@ -61,12 +62,9 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   const { top, bottom } = useSafeAreaInsets();
   const slots = useSchedule();
   const clips = useClips();
-  const { groups, standalone } = useMemo(() => groupClips(slots, clips), [slots, clips]);
-  const rows = [
-    ...Array.from(groups, ([slot, videos]) => ({ key: 'slot-' + slot.id, at: slot.startsAt, slot, videos })),
-    ...standalone.map((clip) => ({ key: 'clip-' + clip.id, at: clip.recordedAt, clip })),
-    { key: 'now', at: now },
-  ].sort((a, b) => a.at - b.at);
+  const grouped = useStore((st) => st.settings.groupVideosByEvent);
+  const events = useMemo(() => groupClips(slots, clips), [slots, clips]);
+  const rows = timelineRows(events, grouped, now);
 
   return (
     <FlatList
@@ -84,7 +82,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
           {(index === 0 || day.format(item.at) !== day.format(rows[index - 1].at)) &&
             <Text style={[s.dim, { marginBottom: space.sm }]}>{day.format(item.at)}</Text>}
           {'slot' in item ? <Slot slot={item.slot} videos={item.videos} active={item.at <= now && now < item.slot.endsAt} />
-            : 'clip' in item ? <Clip clip={item.clip} />
+            : 'clip' in item ? <Clip clip={item.clip} event={item.event} />
             : <View style={[s.row, { paddingLeft: space.gap }]}>
                 <Stamp at={now} />
                 <Text style={[styles.title, { color: color.accent }]}>Now</Text>
@@ -125,7 +123,7 @@ function Slot({ slot, videos, active }: { slot: ScheduleSlot; videos: QueuedClip
             initialNumToRender={3}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: space.sm }}
-            renderItem={({ item }) => <Clip clip={item} event={slot} />}
+            renderItem={({ item }) => <Clip clip={item} event={slot} thumbnail />}
           />
         </>
       )}
@@ -133,8 +131,9 @@ function Slot({ slot, videos, active }: { slot: ScheduleSlot; videos: QueuedClip
   );
 }
 
-function Clip({ clip, event }: { clip: QueuedClip; event?: ScheduleSlot }) {
-  const { fileUri, durationMs, label } = clip;
+function Clip({ clip, event, thumbnail }: { clip: QueuedClip; event?: ScheduleSlot; thumbnail?: boolean }) {
+  const { fileUri, durationMs } = clip;
+  const label = event?.artist ?? clip.label;
   const [frame, setFrame] = useState<VideoThumbnail>();
 
   useEffect(() => {
@@ -163,14 +162,14 @@ function Clip({ clip, event }: { clip: QueuedClip; event?: ScheduleSlot }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Play video ${event?.artist ?? label} at ${time(clip.recordedAt)}, ${seconds} seconds`}
+      accessibilityLabel={`Play video ${label} at ${time(clip.recordedAt)}, ${seconds} seconds`}
       onPress={() => router.push({ pathname: '/clip/[id]', params: { id: clip.id } })}
-      style={({ pressed }) => [styles.clip, event && styles.thumbnail, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [styles.clip, thumbnail ? styles.thumbnail : event && styles.nested, pressed && { opacity: 0.8 }]}
     >
       {frame && <Image source={frame} style={StyleSheet.absoluteFill} />}
       <Stamp at={clip.recordedAt} />
       <View style={s.row}>
-        {!event && !!label && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{label}</Text>}
+        {!thumbnail && !!label && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{label}</Text>}
         <Text style={[styles.caption, styles.duration]}>{clip.late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
       </View>
     </Pressable>
@@ -192,6 +191,7 @@ const styles = StyleSheet.create({
     aspectRatio: 1.8, backgroundColor: color.surfaceHigh, borderRadius: radius.md, overflow: 'hidden',
     justifyContent: 'space-between', padding: space.gap,
   },
+  nested: { marginLeft: space.xl, borderLeftWidth: 3, borderLeftColor: color.accent },
   thumbnail: { width: 144, aspectRatio: 1.3, padding: space.sm, borderRadius: radius.sm },
   caption: {
     backgroundColor: color.scrim, borderRadius: radius.sm, overflow: 'hidden',

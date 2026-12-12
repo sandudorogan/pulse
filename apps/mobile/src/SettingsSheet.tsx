@@ -73,6 +73,14 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
               <Button title="Sync clock" kind="ghost" onPress={sync} />
             </Card>
             <Card style={[s.row, { justifyContent: 'space-between' }]}>
+              <Text style={s.body}>Group videos by event</Text>
+              <Switch
+                accessibilityLabel="Group videos by event"
+                value={st.settings.groupVideosByEvent}
+                onValueChange={(groupVideosByEvent) => setSettings({ groupVideosByEvent })}
+              />
+            </Card>
+            <Card style={[s.row, { justifyContent: 'space-between' }]}>
               <Text style={s.body}>Keep screen awake</Text>
               <Switch value={st.settings.keepAwake} onValueChange={(v) => setSettings({ keepAwake: v })} />
             </Card>

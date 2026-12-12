@@ -10,6 +10,7 @@ export interface Settings {
   key: string;
   deviceName: string;
   keepAwake: boolean;
+  groupVideosByEvent: boolean;
 }
 
 export interface Persisted {
@@ -42,6 +43,7 @@ const defaults: Persisted = {
     key: 'dev',
     deviceName: `${Platform.OS}-${Math.random().toString(36).slice(2, 6)}`,
     keepAwake: true,
+    groupVideosByEvent: true,
   },
   clockOffsetMs: 0,
   joined: false,
