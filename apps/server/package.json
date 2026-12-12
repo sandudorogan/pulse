@@ -1,0 +1,19 @@
+{
+  "name": "@pulse/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@pulse/shared": "workspace:*",
+    "hono": "^4",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "~6.0.3"
+  }
+}
