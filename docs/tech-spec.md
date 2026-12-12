@@ -5,7 +5,7 @@ Build brief for the Festival Pulse apps: backend, web app (operator panel and ed
 - **Status:** design only. Checked against the Expo, Android, Apple, Firebase, Bun and Hono docs on 10 Dec 2026. Nothing here has run on a phone yet.
 - **No code before the event** (rule 5.2). This page holds names, fields and steps, and no code.
 - **Sources:** Specs, Plan, Mockups and the 10 Dec meeting. Where they disagree, this page follows the newest decision.
-- **Look:** the mockups show the flow. The final screens do not have to match them.
+- **Look:** [design-spec.md](design-spec.md) is the UI guide, with pictures in [design/mockups.html](design/mockups.html). The older mockups show the flow only. For colours, type, shapes and screen layout, follow the guide.
 
 ## 1. Done means
 
@@ -272,8 +272,8 @@ The attendee app: one Expo app for both platforms. Everything in this section is
 
 ### Look
 
-- All colours, fonts, radii and spacing live in one theme file. Dark background, one accent colour.
-- Target feel: the Nibiru festival app, since the feature is meant to live inside it. Set the tokens from its screens on the day.
+- Follow [design-spec.md](design-spec.md): sections 3 to 6 for tokens and components, section 7 for each screen, section 8 for both countdowns.
+- All colours, fonts, radii and spacing live in one theme file in `packages/app-kit`.
 - Animations with Reanimated: countdown number, pulsing hold target, ring, check.
 
 ## 7. Android
@@ -373,6 +373,8 @@ If `start` fails, for example because Live Activities are switched off in the iP
 
 ## 9. Master iPhone app (`apps/master`)
 
+Look: [design-spec.md](design-spec.md) section 9.
+
 A second Expo app, iPhone only, for the organizer's phone. It has two modes: schedule import and recorder. It is not an attendee phone, so it never joins and never gets a prompt.
 
 **Needs:** its own iPhone on iOS 16.4 or newer. It uses no push and no widgets, so a free Apple account signs it.
@@ -422,6 +424,8 @@ On first launch the app creates a device id, runs clock sync and calls `POST /de
 ## 10. Web app (`apps/web`)
 
 React + Vite + TypeScript, Tailwind for styling, `hls.js` for the master feed. It uses the same API and WebSocket as the phones.
+
+Look: [design-spec.md](design-spec.md) section 10, which lists the theme values for `src/style.css`.
 
 ### `/operator`
 

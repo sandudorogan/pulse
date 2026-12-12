@@ -11,3 +11,5 @@ registerLiveActivity(liveActivity);
 ```
 
 `start` throws when Live Activities are off in the iPhone settings. `startSystemCountdown` already catches that, so the in-app countdown carries on.
+
+Look: follow [docs/design-spec.md](../../../docs/design-spec.md), section 8. The colours in `PulseCountdown.tsx` do not match it yet.
