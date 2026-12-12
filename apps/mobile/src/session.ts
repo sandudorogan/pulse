@@ -1,0 +1,158 @@
+// Connection to the server: clock sync, device record, WebSocket, prompts.
+import { AppState, Platform } from 'react-native';
+import { router } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import * as Notifications from 'expo-notifications';
+import type { PromptMessage, ServerToPhone } from '@pulse/shared';
+import { ANDROID_CHANNEL_ID } from '@pulse/shared';
+import { PhoneSocket, PulseApi, serverNow, syncClock, withDeviceTimes } from '@pulse/app-kit';
+import { getState, setState } from './state';
+import { startSystemCountdown } from './countdown';
+
+export const api = new PulseApi(() => ({ baseUrl: getState().settings.serverUrl, key: getState().settings.key }));
+
+const socket = new PhoneSocket(
+  () => ({ baseUrl: getState().settings.serverUrl, key: getState().settings.key }),
+  () => getState().deviceId,
+  (msg) => onSocketMessage(msg),
+  (connected) => {
+    setState({ connected });
+    if (connected) void checkActivePrompt();
+  },
+);
+
+/** The prompt id the Prompt screen shows right now, so we do not push it twice. */
+let openPromptId: string | null = null;
+export function setOpenPrompt(id: string | null) { openPromptId = id; }
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+export async function resyncClock(): Promise<void> {
+  const { offsetMs, bestRoundTripMs } = await syncClock(api);
+  setState({ clockOffsetMs: offsetMs, bestRoundTripMs });
+}
+
+async function pushToken(): Promise<string | null> {
+  if (Platform.OS !== 'android') return null;
+  try {
+    const t = await Notifications.getDevicePushTokenAsync();
+    return typeof t.data === 'string' ? t.data : null;
+  } catch (e) {
+    console.warn('push token failed', e);
+    return null;
+  }
+}
+
+/** POST /devices with what the phone knows now. */
+export async function registerDevice(withToken: boolean): Promise<void> {
+  const s = getState();
+  await api.upsertDevice({
+    id: s.deviceId,
+    platform: Platform.OS === 'ios' ? 'ios' : 'android',
+    role: 'attendee',
+    name: s.settings.deviceName,
+    clockOffsetMs: s.clockOffsetMs,
+    ...(withToken ? { pushToken: await pushToken() } : {}),
+  });
+  setState({ registered: true });
+}
+
+/** First launch and every start: clock, device record, socket. */
+export async function connect(): Promise<void> {
+  try {
+    await resyncClock();
+    await registerDevice(getState().joined);
+    setState({ lastError: null });
+  } catch (e) {
+    setState({ lastError: errorText(e) });
+  }
+  socket.restart();
+}
+
+/** After the three permissions were granted. */
+export async function joinFestival(): Promise<void> {
+  await registerDevice(true);
+  await api.join(getState().deviceId);
+  setState({ joined: true });
+}
+
+export async function ensureAndroidChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
+    name: 'Festival Pulse prompts',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 400, 200, 400],
+    enableVibrate: true,
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+  });
+}
+
+function onSocketMessage(msg: ServerToPhone) {
+  if (msg.type === 'prompt') handlePrompt(msg.prompt, 'ws');
+}
+
+/** A prompt reached the open app: native countdown, haptic, Prompt screen. */
+export function handlePrompt(prompt: PromptMessage, via: 'ws' | 'active'): void {
+  const s = getState();
+  if (!s.joined) return;
+  if (s.filmed.includes(prompt.promptId)) return;
+  if (serverNow(s.clockOffsetMs) > prompt.expiresAt) return;
+  const isNew = s.lastPrompt?.promptId !== prompt.promptId;
+  setState({ lastPrompt: prompt });
+  if (isNew) {
+    void ack(prompt.promptId, 'received');
+    // On iPhone this starts the Live Activity. Android shows the in-app screen;
+    // its notification comes from the push only.
+    if (via === 'ws' && Platform.OS === 'ios') startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs));
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+  }
+  openPrompt(prompt.promptId);
+}
+
+export function openPrompt(promptId: string): void {
+  if (openPromptId === promptId) return;
+  router.push({ pathname: '/prompt/[id]', params: { id: promptId } });
+}
+
+export async function ack(promptId: string, type: 'received' | 'opened'): Promise<void> {
+  try {
+    await api.ack(promptId, { deviceId: getState().deviceId, type, at: serverNow(getState().clockOffsetMs) });
+  } catch (e) {
+    console.warn('ack failed', type, errorText(e));
+  }
+}
+
+/** GET /prompts/active: catches prompts missed while closed or disconnected. */
+export async function checkActivePrompt(): Promise<void> {
+  const s = getState();
+  if (!s.joined) return;
+  try {
+    const res = await api.activePrompt(s.deviceId);
+    if (res.prompt && !res.filmed) handlePrompt(res.prompt, 'active');
+  } catch (e) {
+    setState({ lastError: errorText(e) });
+  }
+}
+
+let started = false;
+/** Called once from the root layout. */
+export function startSession(): () => void {
+  if (started) return () => {};
+  started = true;
+  void ensureAndroidChannel().catch(() => {});
+  void connect();
+  const sub = AppState.addEventListener('change', (st) => {
+    if (st === 'active') {
+      socket.restart();
+      void checkActivePrompt();
+    }
+  });
+  return () => { sub.remove(); socket.stop(); started = false; };
+}
+
+/** New server address or key from the settings screen. */
+export function reconnect(): Promise<void> {
+  return connect();
+}

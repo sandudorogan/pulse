@@ -38,6 +38,14 @@
         {
           "enablePushNotifications": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Festival Pulse films 10 seconds when the pulse comes.",
+          "microphonePermission": "Festival Pulse records sound with your 10-second clip.",
+          "recordAudioAndroid": true
+        }
       ]
     ]
   }

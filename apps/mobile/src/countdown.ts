@@ -1,0 +1,37 @@
+// Platform countdowns outside the app's own screen.
+// Android: the native notification module (tech spec 7).
+// iPhone: the Live Activity, owned by part B in apps/mobile/widgets. Part B
+// registers it with registerLiveActivity() from a file imported in index.ts.
+import { Platform } from 'react-native';
+import type { PromptForDevice } from '@pulse/shared';
+import { PulseCountdown } from '../modules/pulse-countdown';
+
+export interface LiveActivityImpl {
+  start(prompt: PromptForDevice): void;
+  endAll(): void;
+}
+
+let liveActivity: LiveActivityImpl | null = null;
+
+export function registerLiveActivity(impl: LiveActivityImpl): void {
+  liveActivity = impl;
+}
+
+/** Native countdown for a prompt the app learned about. Never throws. */
+export function startSystemCountdown(p: PromptForDevice): void {
+  try {
+    if (Platform.OS === 'android') PulseCountdown?.showCountdown(p);
+    else liveActivity?.start(p);
+  } catch (e) {
+    console.warn('startSystemCountdown failed', e);
+  }
+}
+
+export function endSystemCountdown(promptId: string): void {
+  try {
+    if (Platform.OS === 'android') PulseCountdown?.cancel(promptId);
+    else liveActivity?.endAll();
+  } catch (e) {
+    console.warn('endSystemCountdown failed', e);
+  }
+}
