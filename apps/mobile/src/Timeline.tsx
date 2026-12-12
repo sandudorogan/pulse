@@ -106,6 +106,7 @@ const badges = {
   waiting: ['Waiting', color.gold],
   uploading: ['Uploading', color.gold],
   failed: ['Failed', color.danger],
+  rejected: ['Not accepted', color.danger],
 };
 
 function Clip({ clip }: { clip: QueuedClip }) {
@@ -117,7 +118,7 @@ function Clip({ clip }: { clip: QueuedClip }) {
         <Text style={s.dim}>{(clip.durationMs / 1000).toFixed(1)} s{clip.late && ' · late'}</Text>
         <Text style={[styles.overline, styles.badge, { backgroundColor }]}>{label}</Text>
       </View>
-      {clip.state === 'failed' && (
+      {(clip.state === 'failed' || clip.state === 'rejected') && (
         <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => retryNow(clip.id)}>
           <Text style={[s.dim, { color: color.accent }]}>Retry now · {clip.error}</Text>
         </Pressable>
