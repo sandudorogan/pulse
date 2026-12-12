@@ -45,6 +45,8 @@ export function Shell(props: {
   now: number;
   live?: boolean;
   error?: string;
+  /** Extra controls at the right of the header, such as a help button. */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -55,6 +57,7 @@ export function Shell(props: {
           <span className="text-accent">Pulse</span> · {props.title}
         </h1>
         <div className="ml-auto" />
+        {props.actions}
         {props.accessKey !== undefined && (
           <input
             className={`${control} w-40 text-sm`}

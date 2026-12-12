@@ -258,7 +258,26 @@ export function Editor() {
     : 'Whole night';
 
   return (
-    <Shell title="Editor" accessKey={key} onKey={setKey} now={now} live={live} error={error}>
+    <Shell
+      title="Editor"
+      accessKey={key}
+      onKey={setKey}
+      now={now}
+      live={live}
+      error={error}
+      actions={
+        <button
+          type="button"
+          onClick={() => setHelp(!help)}
+          aria-expanded={help}
+          aria-label="Help"
+          title="Help and shortcuts (?)"
+          className={`grid size-9 place-items-center rounded-full border text-sm font-bold ${help ? 'border-accent bg-accent text-base' : 'border-line hover:border-ink'}`}
+        >
+          ?
+        </button>
+      }
+    >
       <main className="flex-1 space-y-4 p-5">
         <div className="flex flex-wrap gap-2">
           <Pick label="Night" value={night} onChange={pickNight}>
@@ -363,11 +382,11 @@ export function Editor() {
         />
       </main>
 
-      {help && <Shortcuts onClose={() => setHelp(false)} />}
+      {help && <Help onClose={() => setHelp(false)} />}
       <footer className="sticky bottom-0 flex items-center gap-3 border-t border-line bg-panel px-5 py-3">
         <span className="text-muted">{picked.length} selected</span>
         <button type="button" className="mr-auto text-sm text-muted hover:text-ink" onClick={() => setHelp(!help)} aria-expanded={help}>
-          Shortcuts <kbd className="rounded border border-line px-1.5">?</kbd>
+          Help & shortcuts <kbd className="rounded border border-line px-1.5">?</kbd>
         </button>
         <button
           type="button"
@@ -414,16 +433,57 @@ const SHORTCUTS: [string, string][] = [
   ['+  −', 'Zoom the timeline in or out'],
   ['\\', 'Whole night'],
   ['Ctrl + wheel', 'Zoom at the pointer'],
-  ['Esc', 'Clear the selection'],
+  ['Esc', 'Clear the selection, close this panel'],
+  ['?', 'Open or close this panel'],
 ];
 
-function Shortcuts({ onClose }: { onClose: () => void }) {
+const GUIDE: { title: string; points: string[] }[] = [
+  {
+    title: 'Watch',
+    points: [
+      'Left: the stage camera. Right: the clip you picked.',
+      'Sync on: playing a clip plays the stage feed from the same moment. Pausing the clip pauses it.',
+      'Go to end jumps to the newest stage footage. Download saves the open clip.',
+    ],
+  },
+  {
+    title: 'Find',
+    points: [
+      'Night, Stage, Artist and Prompt narrow everything below. Picking an artist selects their set.',
+      'Timeline: click to jump, drag to select a stretch. The grid then shows only that stretch.',
+      'Zoom in to see each clip as a block: blue to review, green kept, red rejected. Click one to open it.',
+      'Status, Timing, Sort and Search filter the grid. Hover a card to skim through it.',
+    ],
+  },
+  {
+    title: 'Review',
+    points: [
+      'One at a time: open a clip, press P to keep or X to reject; the next clip opens.',
+      'Many at once: tick the cards, then Keep or Reject at the bottom.',
+      'The automatic check rejects black or very short clips. With an AI key, it also judges the rest.',
+    ],
+  },
+];
+
+function Help({ onClose }: { onClose: () => void }) {
   return (
-    <aside className="fixed bottom-20 left-5 z-20 w-80 rounded-2xl border border-line bg-panel p-4 shadow-2xl" aria-label="Keyboard shortcuts">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className={`${heading} mb-0`}>Shortcuts</h2>
-        <button type="button" className="text-muted hover:text-ink" onClick={onClose} aria-label="Close">✕</button>
+    <aside
+      className="fixed inset-y-0 right-0 z-30 w-full max-w-sm overflow-y-auto border-l border-line bg-panel p-5 shadow-2xl"
+      aria-label="Editor help"
+    >
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-lg font-bold">How the editor works</h2>
+        <button type="button" className="text-muted hover:text-ink" onClick={onClose} aria-label="Close help">✕</button>
       </div>
+      {GUIDE.map((part) => (
+        <section key={part.title} className="mb-5">
+          <h3 className={heading}>{part.title}</h3>
+          <ul className="list-disc space-y-1.5 pl-4 text-sm text-muted">
+            {part.points.map((point) => <li key={point}>{point}</li>)}
+          </ul>
+        </section>
+      ))}
+      <h3 className={heading}>Keyboard</h3>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         {SHORTCUTS.map(([keys, what]) => (
           <div key={keys} className="contents">
