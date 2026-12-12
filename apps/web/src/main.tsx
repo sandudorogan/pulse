@@ -6,9 +6,15 @@ import './style.css';
 // The editor carries the video player, so it loads only when asked for.
 const Editor = lazy(() => import('./editor/Editor').then((m) => ({ default: m.Editor })));
 
-// /operator and /editor; /sim comes later. The server sends this page for both.
+const Sim = lazy(() => import('./sim/Sim').then((m) => ({ default: m.Sim })));
+
+// /operator, /editor and /sim. The server sends this page for all three.
+const page = () => {
+  if (location.pathname.startsWith('/editor')) return <Editor />;
+  return location.pathname.startsWith('/sim') ? <Sim /> : <Operator />;
+};
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Suspense>{location.pathname.startsWith('/editor') ? <Editor /> : <Operator />}</Suspense>
+    <Suspense>{page()}</Suspense>
   </StrictMode>,
 );

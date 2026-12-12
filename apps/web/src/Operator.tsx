@@ -104,6 +104,10 @@ export function Operator() {
             onError={fail}
           />
           {prompts.length > 0 && <History prompts={prompts} />}
+          <p className={`${card} flex items-center justify-between gap-3 p-4`}>
+            <span className="text-muted">Batch plan for 30,000 people</span>
+            <a className={`${control} text-sm font-bold`} href="/sim">View</a>
+          </p>
         </main>
       </div>
     </Shell>
