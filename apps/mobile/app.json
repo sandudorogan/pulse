@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Festival Pulse",
+    "name": "Pulse",
     "slug": "festival-pulse",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -46,8 +46,8 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Festival Pulse films 10 seconds when the pulse comes.",
-          "microphonePermission": "Festival Pulse records sound with your 10-second clip.",
+          "cameraPermission": "Pulse films 10 seconds when the pulse comes.",
+          "microphonePermission": "Pulse records sound with your 10-second clip.",
           "recordAudioAndroid": true
         }
       ]

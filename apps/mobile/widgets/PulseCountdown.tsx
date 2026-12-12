@@ -23,7 +23,7 @@ function Countdown({ label, showAtDevice }: Props) {
       <VStack alignment="leading" spacing={6} modifiers={[padding({ all: 16 }), background('#000000')]}>
         <HStack spacing={8}>
           <Text modifiers={[font({ size: 15, weight: 'black' }), kerning(-0.3), foregroundStyle('#FFFFFF')]}>PULSE</Text>
-          <Text modifiers={[font({ size: 15, weight: 'bold' }), foregroundStyle('#FFFFFF')]}>Festival Pulse</Text>
+          <Text modifiers={[font({ size: 15, weight: 'bold' }), foregroundStyle('#FFFFFF')]}>Pulse</Text>
           <Spacer />
           <Text modifiers={[
             font({ size: 12, weight: 'bold' }), textCase('uppercase'), foregroundStyle('#FFFFFF'),

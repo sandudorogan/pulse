@@ -48,7 +48,7 @@ object CountdownNotifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     if (nm.getNotificationChannel(CHANNEL_ID) != null) return
-    val ch = NotificationChannel(CHANNEL_ID, "Festival Pulse prompts", NotificationManager.IMPORTANCE_HIGH)
+    val ch = NotificationChannel(CHANNEL_ID, "Pulse prompts", NotificationManager.IMPORTANCE_HIGH)
     ch.enableVibration(true)
     ch.vibrationPattern = CHANNEL_VIBRATION
     ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -76,7 +76,7 @@ object CountdownNotifier {
     val now = System.currentTimeMillis()
     val showAt = p.showAtDevice
     val expiresAt = p.expiresAtDevice
-    val stage = p.label.ifBlank { "Festival Pulse" }
+    val stage = p.label.ifBlank { "Pulse" }
     val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
       .setSmallIcon(smallIcon(ctx))
       .setColor(ACCENT)
@@ -89,12 +89,12 @@ object CountdownNotifier {
       .setRequestPromotedOngoing(true)
     when (phase) {
       Phase.WAITING -> b
-        .setContentTitle("Festival Pulse · $stage")
+        .setContentTitle("Pulse · $stage")
         .setContentText("Get ready. Phone up soon.")
         .setOngoing(true)
         .setShowWhen(false)
       Phase.COUNTING -> b
-        .setContentTitle("Festival Pulse · $stage")
+        .setContentTitle("Pulse · $stage")
         .setContentText("Phone up. Filming in…")
         .setOngoing(true)
         .setWhen(showAt)

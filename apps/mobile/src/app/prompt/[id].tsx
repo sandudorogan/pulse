@@ -192,7 +192,7 @@ export default function PromptScreen() {
               <Text style={st.recText}>REC {(elapsed / 1000).toFixed(1)}s</Text>
             </View>
           ) : (
-            <Text style={[s.body, st.recPill, { fontWeight: '800', flexShrink: 1 }]}>{prompt?.label ?? 'Festival Pulse'}</Text>
+            <Text style={[s.body, st.recPill, { fontWeight: '800', flexShrink: 1 }]}>{prompt?.label ?? 'Pulse'}</Text>
           )}
           {phase !== 'recording' && !done && (
             <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/')} hitSlop={16}>

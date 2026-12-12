@@ -46,7 +46,7 @@ export default function JoinCard() {
 
   return (
     <Card style={{ gap: theme.space.gap, borderColor: theme.color.accent }}>
-      <Text style={s.title}>Festival Pulse</Text>
+      <Text style={s.title}>Pulse</Text>
       {!joined ? (
         <>
           <Text style={s.body}>

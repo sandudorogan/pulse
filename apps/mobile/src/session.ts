@@ -88,7 +88,7 @@ export async function joinFestival(): Promise<void> {
 export async function ensureAndroidChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
-    name: 'Festival Pulse prompts',
+    name: 'Pulse prompts',
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 400, 200, 400],
     enableVibrate: true,
