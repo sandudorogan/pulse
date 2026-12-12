@@ -37,6 +37,13 @@ export function useServerNow(key: string): number {
 
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-GB');
 
+/** The pages, in the header of each. */
+const PAGES = [
+  { path: '/operator', label: 'Master panel' },
+  { path: '/editor', label: 'Editor' },
+  { path: '/sim', label: 'Batch plan' },
+];
+
 export function Shell(props: {
   title: string;
   /** Left out on a page that never calls the server. */
@@ -51,11 +58,28 @@ export function Shell(props: {
 }) {
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-10 flex min-h-16 flex-wrap items-center gap-4 border-b border-line bg-base/72 px-5 py-2 backdrop-blur-xl backdrop-saturate-[1.8] lg:px-12">
-        <img src={wordmark} alt="NIBIRU" className="h-6" />
-        <h1 className="text-sm font-bold uppercase tracking-wider">
-          <span className="text-accent">Pulse</span> · {props.title}
-        </h1>
+      <header className="top-0 z-10 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 md:sticky border-b border-line bg-base/72 px-5 py-2 backdrop-blur-xl backdrop-saturate-[1.8] lg:px-12">
+        <a href="/operator" className="flex items-center gap-3" aria-label="Pulse home">
+          <img src={wordmark} alt="NIBIRU" className="h-6" />
+          <span className="text-sm font-bold uppercase tracking-wider text-accent">Pulse</span>
+        </a>
+        <h1 className="sr-only">{props.title}</h1>
+        {/* On a phone the tabs take their own row and scroll sideways. */}
+        <nav aria-label="Pages" className="order-last flex w-full gap-1 overflow-x-auto whitespace-nowrap text-sm font-bold uppercase tracking-wider md:order-none md:w-auto">
+          {PAGES.map((page) => {
+            const here = location.pathname.startsWith(page.path) || (page.path === '/operator' && location.pathname === '/');
+            return (
+              <a
+                key={page.path}
+                href={page.path}
+                aria-current={here ? 'page' : undefined}
+                className={`rounded-full px-3 py-1.5 ${here ? 'bg-surface-2 text-ink' : 'text-muted hover:text-ink'}`}
+              >
+                {page.label}
+              </a>
+            );
+          })}
+        </nav>
         <div className="ml-auto" />
         {props.actions}
         {props.accessKey !== undefined && (
