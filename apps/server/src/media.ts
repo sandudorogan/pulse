@@ -20,7 +20,7 @@ const wholeNumber = z.coerce.number().int().nonnegative();
 const clipFields = z.object({
   // The id becomes a file name, so it may not hold path characters.
   id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
-  promptId: z.string().min(1),
+  promptId: z.string(),
   deviceId: z.string().min(1),
   recordedAt: wholeNumber,
   durationMs: wholeNumber,
@@ -83,8 +83,10 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
     const { fields, file } = upload;
     const existing = store.getClip(fields.id);
     if (existing) return c.json(existing);
-    const prompt = store.getPrompt(fields.promptId);
-    if (!prompt || !store.getDevice(fields.deviceId)) return c.json({ error: 'unknown prompt or device' }, 404);
+    const prompt = fields.promptId ? store.getPrompt(fields.promptId) : null;
+    if ((fields.promptId && !prompt) || !store.getDevice(fields.deviceId)) {
+      return c.json({ error: 'unknown prompt or device' }, 404);
+    }
 
     const path = join(dataDir, 'clips', `${fields.id}.mp4`);
     await save(file, path);
@@ -92,7 +94,7 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
     const hasThumb = await thumbnail(path, join(dataDir, 'thumbs', `${fields.id}.jpg`), middle, 512);
     store.insertClip({
       ...fields,
-      late: fields.recordedAt > prompt.showAt + LATE_AFTER_SECONDS * 1000,
+      late: !!prompt && fields.recordedAt > prompt.showAt + LATE_AFTER_SECONDS * 1000,
       file: `${fields.id}.mp4`,
       thumb: hasThumb ? `${fields.id}.jpg` : null,
       uploadedAt: Date.now(),

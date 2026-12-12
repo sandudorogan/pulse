@@ -60,6 +60,7 @@ export interface AckRequest { deviceId: string; type: 'received' | 'opened'; at:
 // POST /clips  (multipart: these fields plus "file")
 export interface ClipUploadFields {
   id: string;
+  /** Empty for a clip filmed with Record now, outside any prompt. */
   promptId: string;
   deviceId: string;
   recordedAt: string;

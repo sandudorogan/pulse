@@ -6,13 +6,13 @@ import { serverNow } from '@pulse/app-kit';
 import JoinCard from '../JoinCard';
 import SettingsSheet from '../SettingsSheet';
 import Timeline from '../Timeline';
-import { openPrompt } from '../session';
+import { openPrompt, RECORD_NOW } from '../session';
 import { useStore } from '../state';
 import { theme } from '../theme';
 import { Dot, s } from '../ui';
 
 export default function Home() {
-  const { connected, lastPrompt, filmed, clockOffsetMs, lastError } = useStore((st) => st);
+  const { connected, joined, lastPrompt, filmed, clockOffsetMs, lastError } = useStore((st) => st);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [now, setNow] = useState(() => serverNow(clockOffsetMs));
 
@@ -23,6 +23,7 @@ export default function Home() {
     return () => clearInterval(timer);
   }, [clockOffsetMs]));
   useFocusEffect(useCallback(() => () => setSettingsOpen(false), []));
+  const open = lastPrompt && !filmed.includes(lastPrompt.promptId) && now < lastPrompt.expiresAt ? lastPrompt : null;
 
   return (
     <SafeAreaView style={s.screen}>
@@ -36,9 +37,9 @@ export default function Home() {
       </View>
       <Timeline now={now}>
         <JoinCard />
-        {lastPrompt && !filmed.includes(lastPrompt.promptId) && now < lastPrompt.expiresAt && (
-          <Pressable accessibilityRole="button" style={styles.prompt} onPress={() => openPrompt(lastPrompt.promptId)}>
-            <Text style={[s.buttonText, { color: theme.color.accentText }]}>A moment is open · Film now →</Text>
+        {joined && (
+          <Pressable accessibilityRole="button" style={styles.prompt} onPress={() => openPrompt(open?.promptId ?? RECORD_NOW)}>
+            <Text style={[s.buttonText, { color: theme.color.accentText }]}>{open ? 'A moment is open · Record now →' : 'Record now →'}</Text>
           </Pressable>
         )}
         {lastError && !connected && <Text style={[s.dim, { color: theme.color.danger }]}>{lastError}</Text>}

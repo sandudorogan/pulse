@@ -11,7 +11,7 @@ import {
 } from '@pulse/shared';
 import { randomId, serverNow } from '@pulse/app-kit';
 import { getState, markFilmed, useStore } from '../../state';
-import { ack, api, setOpenPrompt } from '../../session';
+import { ack, api, RECORD_NOW, setOpenPrompt } from '../../session';
 import { endSystemCountdown } from '../../countdown';
 import { addClip } from '../../uploads';
 import { Button, s } from '../../ui';
@@ -25,6 +25,7 @@ const CIRC = 2 * Math.PI * (RING - STROKE / 2);
 
 export default function PromptScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const free = id === RECORD_NOW;
   const offset = useStore((st) => st.clockOffsetMs);
   const stored = useStore((st) => (st.lastPrompt?.promptId === id ? st.lastPrompt : null));
   const [alreadyFilmed, setAlreadyFilmed] = useState(() => getState().filmed.includes(id));
@@ -41,7 +42,7 @@ export default function PromptScreen() {
   const camRef = useRef<CameraView>(null);
   const zeroBuzzed = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(!!stored);
+  const [loaded, setLoaded] = useState(!!stored || free);
 
   // Mark this screen open, ack "opened", and load the prompt if we came from a link.
   useEffect(() => {
@@ -50,6 +51,7 @@ export default function PromptScreen() {
       return;
     }
     setOpenPrompt(id);
+    if (free) return () => setOpenPrompt(null);
     void ack(id, 'opened');
     if (!stored) {
       api.activePrompt(getState().deviceId)
@@ -64,7 +66,7 @@ export default function PromptScreen() {
         .finally(() => setLoaded(true));
     }
     return () => setOpenPrompt(null);
-  }, [id, alreadyFilmed, stored]);
+  }, [id, free, alreadyFilmed, stored]);
 
   useEffect(() => {
     if (alreadyFilmed) return;
@@ -86,22 +88,23 @@ export default function PromptScreen() {
 
   const phase: Phase = done ? 'done'
     : alreadyFilmed ? 'loading'
-    : !prompt ? (loaded ? 'expired' : 'loading')
     : recording ? 'recording'
+    : free ? 'ready'
+    : !prompt ? (loaded ? 'expired' : 'loading')
     : now < prompt.showAt ? 'countdown'
     : now < prompt.expiresAt ? 'ready' : 'expired';
 
   // Second haptic at zero.
   useEffect(() => {
-    if (phase === 'ready' && !zeroBuzzed.current) {
+    if (phase === 'ready' && !free && !zeroBuzzed.current) {
       zeroBuzzed.current = true;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }
     if (phase === 'expired' && prompt) endSystemCountdown(prompt.promptId);
-  }, [phase, prompt]);
+  }, [phase, prompt, free]);
 
   async function startRecording() {
-    if (!prompt || !holdable || recording || !cameraReady || !camRef.current) return;
+    if (!(prompt || free) || !holdable || recording || !cameraReady || !camRef.current) return;
     const startedLocal = Date.now();
     const recordedAt = serverNow(getState().clockOffsetMs);
     setLocalNow(startedLocal);
@@ -125,16 +128,18 @@ export default function PromptScreen() {
       }
       addClip({
         id: randomId(),
-        promptId: prompt.promptId,
-        label: prompt.label,
+        promptId: prompt?.promptId ?? '',
+        label: prompt?.label ?? '',
         tempUri: res.uri,
         recordedAt,
         durationMs,
-        late: recordedAt - prompt.showAt > LATE_AFTER_SECONDS * 1000,
+        late: !!prompt && recordedAt - prompt.showAt > LATE_AFTER_SECONDS * 1000,
       });
       setDone(true);
-      markFilmed(prompt.promptId);
-      endSystemCountdown(prompt.promptId);
+      if (prompt) {
+        markFilmed(prompt.promptId);
+        endSystemCountdown(prompt.promptId);
+      }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (e) {
       console.warn('recordAsync failed', e);

@@ -111,6 +111,9 @@ export function handlePrompt(prompt: PromptMessage, via: 'ws' | 'active'): void 
   openPrompt(prompt.promptId);
 }
 
+/** Record route id for a clip filmed outside any prompt. */
+export const RECORD_NOW = 'now';
+
 export function openPrompt(promptId: string): void {
   if (openPromptId === promptId) return;
   router.push({ pathname: '/prompt/[id]', params: { id: promptId } });

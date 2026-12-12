@@ -64,6 +64,7 @@ export interface Prompt extends PromptMessage {
 
 export interface Clip {
   id: string;
+  /** Empty for a clip filmed with Record now, outside any prompt. */
   promptId: string;
   deviceId: string;
   recordedAt: number;

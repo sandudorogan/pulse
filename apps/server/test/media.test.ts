@@ -74,6 +74,13 @@ describe('clips', () => {
     expect((await get<PromptDetail>(`/prompts/${prompt.promptId}`)).counts).toMatchObject({ late: 1, rejected: 1 });
   });
 
+  test('takes a clip filmed without a prompt, never late', async () => {
+    const res = await upload('/clips', clip({ id: 'free-1', promptId: '', recordedAt: prompt.showAt + 60_000 }));
+    expect(res.status).toBe(201);
+    expect((await res.json()) as Clip).toMatchObject({ promptId: '', late: false });
+    expect((await upload('/clips', clip({ id: 'free-2', promptId: '', deviceId: 'nobody' }))).status).toBe(404);
+  });
+
   test('refuses an id that is a path, an unknown prompt and an empty file', async () => {
     expect((await upload('/clips', clip({ id: '../../pulse' }))).status).toBe(400);
     expect((await upload('/clips', clip({ id: 'x', promptId: 'nope' }))).status).toBe(404);
