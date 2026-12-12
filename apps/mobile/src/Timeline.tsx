@@ -80,6 +80,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
       }
       renderItem={({ item, index }) => {
         const date = index === 0 || day.format(item.at) !== day.format(rows[index - 1].at);
+        const past = item.at < now;
         const last = index === rows.length - 1;
         const content = 'slot' in item
           ? <Slot slot={item.slot} videos={item.videos} inline={!grouped} active={item.at <= now && now < item.slot.endsAt} />
@@ -91,10 +92,10 @@ export default function Timeline({ now, children }: { now: number; children: Rea
             </View>;
 
         if (grouped) return (
-          <View>
+          <View style={past && styles.past}>
             {date && <Text style={[s.dim, styles.date]}>{day.format(item.at)}</Text>}
             {content}
-            {!last && <View style={styles.line} />}
+            {!last && <View style={[styles.line, past && styles.gray]} />}
           </View>
         );
 
@@ -102,16 +103,16 @@ export default function Timeline({ now, children }: { now: number; children: Rea
         const start = !event || event !== owners[index - 1];
         const end = !event || event !== owners[index + 1];
         return (
-          <View>
+          <View style={past && styles.past}>
             {date && <Text style={[s.dim, styles.date, { paddingLeft: space.xl }, !start && styles.surface]}>{day.format(item.at)}</Text>}
             <View style={[event && styles.surface, start && styles.start, end && styles.end]}>
               <View style={styles.entry}>
-                {!('clip' in item) && <View style={[styles.dot, styles.node]} />}
+                {!('clip' in item) && <View style={[styles.dot, styles.node, past && styles.gray]} />}
                 {content}
               </View>
             </View>
             {!last && end && <View style={{ height: space.lg + space.sm }} />}
-            <View pointerEvents="none" style={styles.rail} />
+            <View pointerEvents="none" style={[styles.rail, past && styles.gray]} />
           </View>
         );
       }}
@@ -201,6 +202,8 @@ function Clip({ clip, event, thumbnail }: { clip: QueuedClip; event?: ScheduleSl
 }
 
 const styles = StyleSheet.create({
+  past: { opacity: 0.65 },
+  gray: { backgroundColor: color.textDim },
   line: { marginLeft: 29, height: space.xl, width: 2, backgroundColor: color.accent },
   stamp: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start',
