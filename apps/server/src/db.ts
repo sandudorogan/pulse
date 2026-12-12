@@ -1,7 +1,7 @@
 // SQLite tables and the few queries the routes need. Spec section 5.
 import { Database } from 'bun:sqlite';
 import type {
-  Delivery, Device, DeviceUpsertRequest, Prompt, PromptMessage,
+  AckRequest, Delivery, Device, DevicePatchRequest, DeviceUpsertRequest, Prompt, PromptMessage,
 } from '@pulse/shared';
 
 interface DeviceRow {
@@ -56,17 +56,24 @@ export function openStore(path: string) {
       received_at INTEGER, opened_at INTEGER,
       PRIMARY KEY (prompt_id, device_id)
     );
+    -- Names typed on the operator page; they win over what the phone sends.
+    CREATE TABLE IF NOT EXISTS operator_names (device_id TEXT PRIMARY KEY, name TEXT NOT NULL);
   `);
 
+  const DEVICES = `
+    SELECT d.id, d.platform, d.role, COALESCE(n.name, d.name) AS name, d.push_token, d.joined,
+           d.clock_offset_ms, d.sim_delay_ms, d.last_seen_at
+    FROM devices d LEFT JOIN operator_names n ON n.device_id = d.id`;
+
   function getDevice(id: string): StoredDevice | null {
-    const row = db.query<DeviceRow, [string]>('SELECT * FROM devices WHERE id = ?').get(id);
+    const row = db.query<DeviceRow, [string]>(`${DEVICES} WHERE d.id = ?`).get(id);
     return row ? toDevice(row) : null;
   }
 
   return {
     getDevice,
     listDevices(): StoredDevice[] {
-      return db.query<DeviceRow, []>('SELECT * FROM devices ORDER BY rowid').all().map(toDevice);
+      return db.query<DeviceRow, []>(`${DEVICES} ORDER BY d.rowid`).all().map(toDevice);
     },
     upsertDevice(d: DeviceUpsertRequest, now: number): void {
       // A missing pushToken keeps the stored one; an explicit null clears it.
@@ -82,6 +89,14 @@ export function openStore(path: string) {
     joinDevice(id: string): void {
       db.query('UPDATE devices SET joined = 1 WHERE id = ?').run(id);
     },
+    patchDevice(id: string, patch: DevicePatchRequest): void {
+      if (patch.simDelayMs !== undefined) {
+        db.query('UPDATE devices SET sim_delay_ms = ? WHERE id = ?').run(Math.round(patch.simDelayMs), id);
+      }
+      if (patch.name !== undefined) {
+        db.query('INSERT OR REPLACE INTO operator_names VALUES (?, ?)').run(id, patch.name);
+      }
+    },
     touchDevice(id: string, now: number): void {
       db.query('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(now, id);
     },
@@ -89,26 +104,50 @@ export function openStore(path: string) {
     /** Enrolled attendee phones; a master phone is never a prompt target. */
     listTargets(deviceIds?: string[]): StoredDevice[] {
       const all = db
-        .query<DeviceRow, []>(
-          "SELECT * FROM devices WHERE joined = 1 AND role = 'attendee' ORDER BY rowid",
-        )
+        .query<DeviceRow, []>(`${DEVICES} WHERE d.joined = 1 AND d.role = 'attendee' ORDER BY d.rowid`)
         .all()
         .map(toDevice);
       return deviceIds ? all.filter((d) => deviceIds.includes(d.id)) : all;
     },
-    insertPrompt(p: Prompt, targetIds: string[]): void {
+    insertPrompt(p: Prompt, targets: { deviceId: string; plannedSendAt: number }[]): void {
       db.transaction(() => {
         db.query('INSERT INTO prompts VALUES (?, ?, ?, ?, ?, ?)')
           .run(p.promptId, p.kind, p.label, p.showAt, p.expiresAt, p.createdAt);
         const add = db.query(
           "INSERT INTO deliveries (prompt_id, device_id, channel, planned_send_at) VALUES (?, ?, 'ws', ?)",
         );
-        for (const id of targetIds) add.run(p.promptId, id, p.createdAt);
+        for (const t of targets) add.run(p.promptId, t.deviceId, t.plannedSendAt);
       })();
     },
     markSent(promptId: string, deviceId: string, at: number): void {
-      db.query('UPDATE deliveries SET sent_at = ? WHERE prompt_id = ? AND device_id = ?')
+      db.query('UPDATE deliveries SET sent_at = COALESCE(sent_at, ?) WHERE prompt_id = ? AND device_id = ?')
         .run(at, promptId, deviceId);
+    },
+    /** A failed push records why, and does not count as sent. */
+    markPushed(promptId: string, deviceId: string, result: string, at: number): void {
+      db.query(`
+        UPDATE deliveries SET channel = 'fcm', push_result = ?1,
+          sent_at = CASE WHEN ?1 = 'ok' THEN COALESCE(sent_at, ?2) ELSE sent_at END
+        WHERE prompt_id = ?3 AND device_id = ?4
+      `).run(result, at, promptId, deviceId);
+    },
+    getDelivery(promptId: string, deviceId: string): Delivery | null {
+      const row = db
+        .query<DeliveryRow, [string, string]>('SELECT * FROM deliveries WHERE prompt_id = ? AND device_id = ?')
+        .get(promptId, deviceId);
+      return row ? toDelivery(row) : null;
+    },
+    /** Keeps the first time of each kind. */
+    ack(promptId: string, { deviceId, type, at }: AckRequest): void {
+      const column = type === 'received' ? 'received_at' : 'opened_at';
+      db.query(`UPDATE deliveries SET ${column} = COALESCE(${column}, ?) WHERE prompt_id = ? AND device_id = ?`)
+        .run(Math.round(at), promptId, deviceId);
+    },
+    listPrompts(): Prompt[] {
+      return db
+        .query<PromptRow, []>('SELECT * FROM prompts ORDER BY created_at DESC, rowid DESC')
+        .all()
+        .map(toPrompt);
     },
     getPrompt(id: string): Prompt | null {
       const row = db.query<PromptRow, [string]>('SELECT * FROM prompts WHERE id = ?').get(id);
@@ -126,7 +165,7 @@ export function openStore(path: string) {
         .query<PromptRow, [string, number]>(`
           SELECT p.* FROM prompts p
           JOIN deliveries d ON d.prompt_id = p.id
-          WHERE d.device_id = ? AND p.expires_at > ?
+          WHERE d.device_id = ?1 AND p.expires_at > ?2 AND d.planned_send_at <= ?2
           ORDER BY p.created_at DESC, p.rowid DESC LIMIT 1
         `)
         .get(deviceId, now);

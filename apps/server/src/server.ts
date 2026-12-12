@@ -2,6 +2,8 @@
 import { websocket } from 'hono/bun';
 import { createApp } from './app';
 import { openStore } from './db';
+import { createDispatcher } from './dispatch';
+import type { PushSender } from './fcm';
 import { createHub, PING_EVERY_MS } from './hub';
 
 export interface ServerOptions {
@@ -9,6 +11,8 @@ export interface ServerOptions {
   key: string;
   dbPath: string;
   webDir: string | null;
+  /** Android push, or null for WebSocket delivery only. */
+  push?: PushSender | null;
 }
 
 export interface RunningServer {
@@ -16,10 +20,11 @@ export interface RunningServer {
   stop(): Promise<void>;
 }
 
-export function startServer({ port, key, dbPath, webDir }: ServerOptions): RunningServer {
+export function startServer({ port, key, dbPath, webDir, push = null }: ServerOptions): RunningServer {
   const store = openStore(dbPath);
   const hub = createHub();
-  const app = createApp({ key, store, hub, webDir });
+  const dispatcher = createDispatcher(store, hub, push);
+  const app = createApp({ key, store, hub, dispatcher, webDir });
   const server = Bun.serve({ port, fetch: app.fetch, websocket });
   const pinger = setInterval(() => hub.ping(), PING_EVERY_MS);
 
@@ -27,6 +32,7 @@ export function startServer({ port, key, dbPath, webDir }: ServerOptions): Runni
     port: server.port!,
     async stop() {
       clearInterval(pinger);
+      dispatcher.stop();
       await server.stop(true);
       store.close();
     },

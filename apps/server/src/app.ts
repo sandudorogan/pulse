@@ -8,6 +8,7 @@ import { Hono, type Context } from 'hono';
 import { serveStatic, upgradeWebSocket } from 'hono/bun';
 import { z } from 'zod';
 import type { Store, StoredDevice } from './db';
+import type { Dispatcher } from './dispatch';
 import type { Hub, Socket } from './hub';
 
 const deviceBody = z.object({
@@ -17,6 +18,17 @@ const deviceBody = z.object({
   name: z.string().min(1).max(100),
   pushToken: z.string().max(4096).nullish(),
   clockOffsetMs: z.number(),
+});
+
+const patchBody = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  simDelayMs: z.number().min(0).max(10_000).optional(),
+});
+
+const ackBody = z.object({
+  deviceId: z.string().min(1),
+  type: z.enum(['received', 'opened']),
+  at: z.number(),
 });
 
 const promptBody = z.object({
@@ -38,11 +50,12 @@ export interface AppOptions {
   key: string;
   store: Store;
   hub: Hub;
+  dispatcher: Dispatcher;
   /** Built web app to serve, or null for the API alone. */
   webDir: string | null;
 }
 
-export function createApp({ key, store, hub, webDir }: AppOptions) {
+export function createApp({ key, store, hub, dispatcher, webDir }: AppOptions) {
   const app = new Hono();
 
   const withLive = (d: StoredDevice): Device => ({ ...d, connected: hub.isConnected(d.id) });
@@ -77,6 +90,30 @@ export function createApp({ key, store, hub, webDir }: AppOptions) {
 
   api.get('/devices', (c) => c.json(store.listDevices().map(withLive)));
 
+  api.patch('/devices/:id', async (c) => {
+    const id = c.req.param('id');
+    const { data, error } = await parse(c, patchBody);
+    if (error) return error;
+    if (!store.getDevice(id)) return c.json({ error: 'unknown device' }, 404);
+    store.patchDevice(id, data);
+    announceDevice(id);
+    return c.json(withLive(store.getDevice(id)!));
+  });
+
+  const detail = (prompt: Prompt): PromptDetail => {
+    const deliveries = store.listDeliveries(prompt.promptId);
+    return {
+      ...prompt,
+      deliveries,
+      counts: {
+        sent: deliveries.filter((d) => d.sentAt !== null).length,
+        receivedBeforeShowAt: deliveries.filter((d) => d.receivedAt !== null && d.receivedAt <= prompt.showAt).length,
+        // Clip counts stay at zero until clip upload exists.
+        late: 0, clips: 0, kept: 0, rejected: 0,
+      },
+    };
+  };
+
   api.post('/prompts', async (c) => {
     const { data, error } = await parse(c, promptBody);
     if (error) return error;
@@ -90,29 +127,16 @@ export function createApp({ key, store, hub, webDir }: AppOptions) {
       expiresAt: showAt + Math.round(data.expirySeconds * 1000),
       createdAt: now,
     };
-    const targets = store.listTargets(data.deviceIds);
-    store.insertPrompt(prompt, targets.map((d) => d.id));
-
-    const { createdAt: _createdAt, ...message } = prompt;
-    let sent = 0;
-    for (const target of targets) {
-      if (!hub.toPhone(target.id, { type: 'prompt', prompt: message })) continue;
-      store.markSent(prompt.promptId, target.id, Date.now());
-      sent++;
-    }
+    const targets = store
+      .listTargets(data.deviceIds)
+      .map((d) => ({ deviceId: d.id, plannedSendAt: now + d.simDelayMs }));
+    store.insertPrompt(prompt, targets);
     hub.toPanels({ type: 'prompt', prompt });
-    const deliveries = store.listDeliveries(prompt.promptId);
-    for (const delivery of deliveries) hub.toPanels({ type: 'delivery', delivery });
-
-    return c.json(
-      {
-        ...prompt,
-        deliveries,
-        counts: { sent, receivedBeforeShowAt: 0, late: 0, clips: 0, kept: 0, rejected: 0 },
-      } satisfies PromptDetail,
-      201,
-    );
+    dispatcher.dispatch(prompt, targets);
+    return c.json(detail(prompt), 201);
   });
+
+  api.get('/prompts', (c) => c.json(store.listPrompts().map(detail)));
 
   api.get('/prompts/active', (c) => {
     const deviceId = c.req.query('deviceId');
@@ -121,6 +145,21 @@ export function createApp({ key, store, hub, webDir }: AppOptions) {
     return c.json(
       { prompt: store.activePrompt(deviceId, Date.now()), filmed: false } satisfies ActivePromptResponse,
     );
+  });
+
+  api.get('/prompts/:id', (c) => {
+    const prompt = store.getPrompt(c.req.param('id'));
+    return prompt ? c.json(detail(prompt)) : c.json({ error: 'unknown prompt' }, 404);
+  });
+
+  api.post('/prompts/:id/ack', async (c) => {
+    const promptId = c.req.param('id');
+    const { data, error } = await parse(c, ackBody);
+    if (error) return error;
+    if (!store.getDelivery(promptId, data.deviceId)) return c.json({ error: 'not sent to this phone' }, 404);
+    store.ack(promptId, data);
+    hub.toPanels({ type: 'delivery', delivery: store.getDelivery(promptId, data.deviceId)! });
+    return c.body(null, 204);
   });
 
   api.all('*', (c) => c.json({ error: 'not found' }, 404));

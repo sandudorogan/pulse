@@ -1,8 +1,13 @@
 import { API_PREFIX, KEY_HEADER, WS_PATH, type ServerToPanel } from '@pulse/shared';
 
-export async function request<T>(key: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(
+  key: string,
+  path: string,
+  body?: unknown,
+  method = body === undefined ? 'GET' : 'POST',
+): Promise<T> {
   const res = await fetch(API_PREFIX + path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method,
     headers: {
       [KEY_HEADER]: key,
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
