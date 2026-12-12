@@ -267,7 +267,7 @@ export function Timeline(props: {
               key={p.promptId}
               className="absolute inset-y-6 w-0.5 bg-accent"
               style={{ left: left(p.showAt) }}
-              title={`${p.label} · ${hourMinute(p.showAt)}`}
+              title={`${p.kind === 'key' ? 'Key moment' : 'Random moment'} · ${hourMinute(p.showAt)}`}
             >
               <span className="absolute -left-[3px] -top-1 size-2 rounded-full bg-accent" />
             </div>

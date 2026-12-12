@@ -1,6 +1,7 @@
 // Where people were when they filmed. Phones do not send a location yet, so every position here
-// is simulated: a crowd answers each prompt fired in the window, spread over the site the way a
-// festival crowd spreads, with a mood of its own per prompt. Real clips join that crowd. The same
+// is simulated: a crowd answers each prompt fired in the window (as big as its clips, or bigger),
+// spread over the site the way a festival crowd spreads, with a mood of its own per prompt.
+// Clips filmed with Record now join it. The same
 // prompt always gives the same crowd, so the map holds still while it updates.
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { inStageFront, PLACES, view, VIEW_H, VIEW_W, type Place } from './site';
@@ -35,20 +36,34 @@ function mood(seed: string, key: boolean): number[] {
   return PLACES.map((p) => p.weight * (0.45 + random() * 1.2) * (key && p.kind === 'stage' ? 1.8 : 1));
 }
 
+/** People spread wider than the place they are drawn to: queues, groups, the edges of a crowd. */
+const LOOSE = 1.4;
+/** The share of people on their way somewhere: between two places, along the walks. */
+const WALKING = 0.18;
+
 function someone(random: () => number, weights: number[], total: number): Spot {
-  for (let tries = 0; tries < 8; tries++) {
+  const pickPlace = (): Place => {
     let pick = random() * total;
-    let place: Place = PLACES[0]!;
     for (let i = 0; i < PLACES.length; i++) {
       pick -= weights[i]!;
-      if (pick <= 0) {
-        place = PLACES[i]!;
-        break;
-      }
+      if (pick <= 0) return PLACES[i]!;
     }
+    return PLACES[0]!;
+  };
+  for (let tries = 0; tries < 8; tries++) {
+    const place = pickPlace();
     const [cx, cy] = view(place.at);
-    const x = cx + normal(random) * place.spread[0];
-    const y = cy + normal(random) * place.spread[1];
+    let x: number;
+    let y: number;
+    if (random() < WALKING) {
+      const [ox, oy] = view(pickPlace().at);
+      const t = random();
+      x = cx + (ox - cx) * t + normal(random) * 14;
+      y = cy + (oy - cy) * t + normal(random) * 14;
+    } else {
+      x = cx + normal(random) * place.spread[0] * LOOSE;
+      y = cy + normal(random) * place.spread[1] * LOOSE;
+    }
     // Not in the sea or off the drawing.
     if (x > 10 && y > 10 && x < VIEW_W * 0.94 && y < VIEW_H - 10) return [x, y];
   }
@@ -68,15 +83,19 @@ export function filming(prompts: PromptDetail[], clips: Clip[], from: number, to
     const total = weights.reduce((a, b) => a + b, 0);
     for (let i = 0; i < count; i++) spots.push(someone(random, weights, total));
   };
+  // Each prompt: as many people as its clips, or a simulated crowd when only a few phones answered.
+  const answers = new Map<string, number>();
+  for (const c of clips) if (c.promptId) answers.set(c.promptId, (answers.get(c.promptId) ?? 0) + 1);
   for (const p of fired) {
     const random = seeded(`crowd:${p.promptId}`);
-    add(random, moodOf(p.promptId, p.kind === 'key'), CROWD_MIN + Math.floor(random() * (CROWD_MAX - CROWD_MIN)));
+    const crowd = CROWD_MIN + Math.floor(random() * (CROWD_MAX - CROWD_MIN));
+    const answered = answers.get(p.promptId) ?? 0;
+    add(random, moodOf(p.promptId, p.kind === 'key'), Math.max(crowd, answered));
   }
-  // Real clips filmed in the window, each placed by its own id. Record now clips follow no prompt.
+  // Clips filmed in the window with Record now, outside any prompt, each placed by its own id.
   for (const c of clips) {
-    if (c.recordedAt < from || c.recordedAt > to) continue;
-    const prompt = fired.find((p) => p.promptId === c.promptId);
-    add(seeded(`clip:${c.id}`), moodOf(prompt?.promptId ?? 'own', prompt?.kind === 'key'), 1);
+    if (c.promptId || c.recordedAt < from || c.recordedAt > to) continue;
+    add(seeded(`clip:${c.id}`), moodOf('own', false), 1);
   }
   return spots;
 }

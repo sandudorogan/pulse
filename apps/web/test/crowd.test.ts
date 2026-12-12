@@ -22,10 +22,15 @@ test('the same prompt always gives the same crowd', () => {
   expect(filming([prompt('a', now)], [], from, now)).not.toEqual(filming([prompt('b', now)], [], from, now));
 });
 
-test('real clips in the window join the crowd', () => {
+test('Record now clips in the window join the crowd; a few prompt clips do not add to it', () => {
   const base = filming([prompt('a', now)], [], from, now).length;
-  const clips = [clip('c1', 'a', now - 1000), clip('c2', '', now - 2000), clip('c3', 'a', from - 1)];
-  expect(filming([prompt('a', now)], clips, from, now)).toHaveLength(base + 2);
+  const clips = [clip('c1', 'a', now - 1000), clip('c2', '', now - 2000), clip('c3', '', from - 1)];
+  expect(filming([prompt('a', now)], clips, from, now)).toHaveLength(base + 1);
+});
+
+test('a prompt with more clips than the simulated crowd counts every clip', () => {
+  const many = Array.from({ length: 2000 }, (_, i) => clip(`m${i}`, 'a', now - 1000));
+  expect(filming([prompt('a', now)], many, from, now)).toHaveLength(2000);
 });
 
 test('hotspots stay off the stage fronts and come busiest first', () => {

@@ -407,7 +407,7 @@ export function Editor() {
           </Pick>
           <Pick label="Trigger" value={promptId} onChange={pickPrompt}>
             <option value="">All</option>
-            {nightPrompts.map((p) => <option key={p.promptId} value={p.promptId}>{clock(p.showAt)} · {p.label}</option>)}
+            {nightPrompts.map((p) => <option key={p.promptId} value={p.promptId}>{clock(p.showAt)} · {p.kind === 'key' ? 'Key moment' : 'Random'}</option>)}
           </Pick>
           <SoundSwitch value={sound} onChange={chooseSound} />
         </div>

@@ -1,73 +1,83 @@
 // Where people film, for the sponsor team: a heat map of the site for the prompts fired in the
-// last minutes, with the stage fronts greyed out, and the busiest spots left to send a team to.
+// chosen time, with the stage fronts greyed out, and the busiest spots left to send a team to.
+// The map zooms like a map app: click a place to zoom in on it, drag to move, + and − to zoom.
 import type { Clip, PromptDetail } from '@pulse/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { card, heading } from '../ui';
 import { filming, hotspots, HOTSPOT_RADIUS, type Hotspot, type Spot } from './crowd';
 import { path, PLACES, SITE, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Pt } from './site';
 
-const WINDOWS = [10, 30, 60] as const;
+/** What part of the map shows: how far in, and the point (drawing units) at the middle. */
+export interface MapView {
+  scale: number;
+  x: number;
+  y: number;
+}
+const WHOLE: MapView = { scale: 1, x: VIEW_W / 2, y: VIEW_H / 2 };
+const MAX_SCALE = 4;
 
-export function Hotspots({ prompts, clips, now }: { prompts: PromptDetail[]; clips: Clip[]; now: number }) {
-  const [minutes, setMinutes] = useState<(typeof WINDOWS)[number]>(10);
-  // Moves on once a minute: a new crowd only when a prompt enters or leaves the window.
-  const minute = Math.floor(now / 60_000) * 60_000;
-  const from = minute - minutes * 60_000;
-  const fired = prompts.filter((p) => p.createdAt >= from && p.createdAt <= now);
-  const firedKey = fired.map((p) => p.promptId).join();
-  const clipCount = clips.length;
+/** Keeps the map filling its frame: the middle can go no nearer an edge than half a screen. */
+export function clampView({ scale, x, y }: MapView): MapView {
+  const s = Math.min(MAX_SCALE, Math.max(1, scale));
+  const halfW = VIEW_W / (2 * s);
+  const halfH = VIEW_H / (2 * s);
+  return { scale: s, x: Math.min(VIEW_W - halfW, Math.max(halfW, x)), y: Math.min(VIEW_H - halfH, Math.max(halfH, y)) };
+}
+
+/** Shows the prompts and clips it is given, which the page has already cut to its time window. */
+export function Hotspots({ prompts, clips, from, now, words }: { prompts: PromptDetail[]; clips: Clip[]; from: number; now: number; words: string }) {
+  // Worked out again every 2 seconds, as clips arrive: enough to look live, cheap enough to keep up.
+  const tick = Math.floor(now / 2000);
   const spots = useMemo(
     () => filming(prompts, clips, from, now),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [firedKey, clipCount, from],
+    [tick, prompts.length, Math.floor(from / 2000)],
   );
   const spotsFound = useMemo(() => hotspots(spots), [spots]);
+  const [mapView, setMapView] = useState<MapView>(WHOLE);
+  const figure = useRef<HTMLElement>(null);
+  const zoomTo = (h: Hotspot) => {
+    setMapView(clampView({ scale: 3, x: h.at[0], y: h.at[1] }));
+    figure.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
 
   return (
     <section aria-labelledby="hotspots" className={`${card} p-5`}>
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
-        <h2 id="hotspots" className={heading.replace('mb-3 ', '')}>Where people film · last {minutes} minutes</h2>
-        <div role="group" aria-label="Time window" className="flex gap-1 rounded-full border border-line p-1 text-sm font-bold">
-          {WINDOWS.map((m) => (
-            <button
-              key={m}
-              type="button"
-              aria-pressed={minutes === m}
-              onClick={() => setMinutes(m)}
-              className={`rounded-full px-3 py-1 ${minutes === m ? 'bg-accent text-base' : 'text-muted hover:text-ink'}`}
-            >
-              {m === 60 ? '1 h' : `${m} min`}
-            </button>
-          ))}
-        </div>
-      </div>
+      <h2 id="hotspots" className={heading.replace('mb-3 ', 'mb-1 ')}>Where people film · {words}</h2>
       <p className="mb-4 text-sm text-muted">
         For the sponsor team: the busiest spots where people have their phones out, away from the stages. Send the team there.
       </p>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <SiteMap spots={spots} hotspots={spotsFound} empty={!fired.length && !spots.length} minutes={minutes} />
+        <SiteMap ref={figure} spots={spots} hotspots={spotsFound} empty={!prompts.length && !spots.length} words={words} mapView={mapView} onView={setMapView} />
         <aside aria-label="Hotspots">
           <h3 className="mb-2 text-sm font-bold">Best spots for an activation</h3>
           {spotsFound.length ? (
             <ol className="space-y-2">
               {spotsFound.map((h, i) => (
-                <li key={`${h.at[0]}-${h.at[1]}`} className="flex items-center gap-3 rounded-xl border border-line bg-base px-3 py-2">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent text-sm font-black text-base">{i + 1}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-bold">Near {h.near.name}</span>
-                    <span className="block text-sm text-muted">
-                      <b className="tabular-nums text-ink">{h.people.toLocaleString('en-US')}</b> filming · {Math.round(h.share * 100)}% of the site
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => zoomTo(h)}
+                    title="Zoom the map to this spot"
+                    className="flex w-full items-center gap-3 rounded-xl border border-line bg-base px-3 py-2 text-left hover:border-accent"
+                  >
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent text-sm font-black text-base">{i + 1}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-bold">Near {h.near.name}</span>
+                      <span className="block text-sm text-muted">
+                        <b className="tabular-nums text-ink">{h.people.toLocaleString('en-US')}</b> filming · {Math.round(h.share * 100)}% of the site
+                      </span>
                     </span>
-                  </span>
+                  </button>
                 </li>
               ))}
             </ol>
           ) : (
-            <p className="text-sm text-muted">No prompts fired in the last {minutes} minutes. Fire one from the master panel and the spots show here.</p>
+            <p className="text-sm text-muted">No alerts sent {words}. Fire one from the master panel and the spots show here.</p>
           )}
           <p className="mt-4 text-xs text-muted">
-            {spots.length.toLocaleString('en-US')} people filmed for {fired.length} {fired.length === 1 ? 'prompt' : 'prompts'}.
+            {spots.length.toLocaleString('en-US')} people filmed for {prompts.length} {prompts.length === 1 ? 'alert' : 'alerts'}.
             Positions are simulated: phones do not send their location yet.
           </p>
         </aside>
@@ -76,66 +86,150 @@ export function Hotspots({ prompts, clips, now }: { prompts: PromptDetail[]; cli
   );
 }
 
-function SiteMap({ spots, hotspots: found, empty, minutes }: { spots: Spot[]; hotspots: Hotspot[]; empty: boolean; minutes: number }) {
+interface SiteMapProps {
+  spots: Spot[];
+  hotspots: Hotspot[];
+  empty: boolean;
+  words: string;
+  mapView: MapView;
+  onView: (next: MapView) => void;
+  ref: React.Ref<HTMLElement>;
+}
+
+function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }: SiteMapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (canvas.current) paintHeat(canvas.current, spots);
   }, [spots]);
 
+  // A press that moves more than a few pixels is a drag that moves the map; otherwise a click that zooms in.
+  const drag = useRef<{ x: number; y: number; start: MapView; moved: boolean } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const toMap = (e: PointerEvent<HTMLElement>, v: MapView) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const fx = (e.clientX - box.left) / box.width;
+    const fy = (e.clientY - box.top) / box.height;
+    return { x: v.x + (fx - 0.5) * (VIEW_W / v.scale), y: v.y + (fy - 0.5) * (VIEW_H / v.scale), perPx: VIEW_W / v.scale / box.width };
+  };
+  function down(e: PointerEvent<HTMLElement>) {
+    if ((e.target as Element).closest('button')) return;
+    drag.current = { x: e.clientX, y: e.clientY, start: mapView, moved: false };
+  }
+  function move(e: PointerEvent<HTMLElement>) {
+    const d = drag.current;
+    if (!d || mapView.scale === 1) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 5) return;
+    if (!d.moved) {
+      d.moved = true;
+      setDragging(true);
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    const { perPx } = toMap(e, d.start);
+    onView(clampView({ ...d.start, x: d.start.x - dx * perPx, y: d.start.y - dy * perPx }));
+  }
+  function up(e: PointerEvent<HTMLElement>) {
+    const d = drag.current;
+    drag.current = null;
+    setDragging(false);
+    if (!d || d.moved) return;
+    const at = toMap(e, mapView);
+    onView(clampView({ scale: mapView.scale * 2, x: at.x, y: at.y }));
+  }
+
+  const { scale, x, y } = mapView;
+  // The layers grow from their top left corner, then shift so that (x, y) sits in the middle.
+  const transform = `translate(${50 - (x / VIEW_W) * 100 * scale}%, ${50 - (y / VIEW_H) * 100 * scale}%) scale(${scale})`;
+  const zoomBy = (factor: number) => onView(clampView({ scale: scale * factor, x, y }));
+  const control = 'grid size-9 place-items-center rounded-full border border-line bg-panel/90 text-lg font-bold text-ink hover:border-ink disabled:opacity-40';
+
   return (
-    <figure className="relative overflow-hidden rounded-xl border border-line bg-[#0b0b0b]" style={{ aspectRatio: `${VIEW_W} / ${VIEW_H}` }}>
-      <BaseMap />
-      <canvas ref={canvas} className="absolute inset-0 size-full mix-blend-screen" style={{ filter: 'blur(4px)' }} aria-hidden />
-      <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="absolute inset-0 size-full" role="img" aria-label="Map of the NIBIRU site with the busiest filming spots">
-        <defs>
-          <pattern id="stage-front" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="10" height="10" fill="#151515" opacity="0.88" />
-            <line x1="0" y1="0" x2="0" y2="10" stroke="#3a3a3a" strokeWidth="4" />
-          </pattern>
-        </defs>
-        {STAGE_FRONTS.map((f) => {
-          const [x, y] = centre(f.area);
-          return (
-            <g key={f.stage}>
-              <path d={path(f.area)} fill="url(#stage-front)" stroke="#555" strokeDasharray="4 4" />
-              <text x={x} y={y - 4} textAnchor="middle" className="fill-[#9a9a9a] text-[11px] font-bold uppercase tracking-wider">Stage front</text>
-              <text x={x} y={y + 10} textAnchor="middle" className="fill-[#777] text-[10px]">not for sponsors</text>
+    <figure
+      ref={ref}
+      className={`relative scroll-mt-36 touch-none select-none overflow-hidden rounded-xl border border-line bg-[#0b0b0b] ${dragging ? 'cursor-grabbing' : scale < MAX_SCALE ? 'cursor-zoom-in' : 'cursor-grab'}`}
+      style={{ aspectRatio: `${VIEW_W} / ${VIEW_H}` }}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={() => { drag.current = null; setDragging(false); }}
+      onDoubleClick={(e) => e.preventDefault()}
+    >
+      <div
+        className={`absolute inset-0 origin-top-left ${dragging ? '' : 'transition-transform duration-500 ease-out'}`}
+        style={{ transform }}
+      >
+        <BaseMap />
+        <canvas ref={canvas} className="absolute inset-0 size-full mix-blend-screen" style={{ filter: 'blur(4px)' }} aria-hidden />
+        <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="absolute inset-0 size-full" role="img" aria-label="Map of the NIBIRU site with the busiest filming spots">
+          <defs>
+            <pattern id="stage-front" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="10" height="10" fill="#151515" opacity="0.88" />
+              <line x1="0" y1="0" x2="0" y2="10" stroke="#3a3a3a" strokeWidth="4" />
+            </pattern>
+          </defs>
+          {STAGE_FRONTS.map((f) => {
+            const [cx, cy] = centre(f.area);
+            return (
+              <g key={f.stage}>
+                <path d={path(f.area)} fill="url(#stage-front)" stroke="#555" strokeDasharray="4 4" />
+                <text x={cx} y={cy - 4} textAnchor="middle" className="fill-[#9a9a9a] text-[11px] font-bold uppercase tracking-wider">Stage front</text>
+                <text x={cx} y={cy + 10} textAnchor="middle" className="fill-[#777] text-[10px]">not for sponsors</text>
+              </g>
+            );
+          })}
+          {PLACES.filter((p) => p.kind === 'stage').map((p) => {
+            const stage = SITE.stages.find((s) => s.id === p.id)!;
+            const [cx, cy] = centre(stage.area);
+            return (
+              <text key={p.id} x={cx} y={cy + (p.id === 'arena' ? 26 : -16)} textAnchor="middle" className="fill-white text-[13px] font-black uppercase tracking-wider">
+                {p.name}
+              </text>
+            );
+          })}
+          {found.map((h, i) => (
+            <g key={i}>
+              <circle cx={h.at[0]} cy={h.at[1]} r={HOTSPOT_RADIUS} fill="none" stroke="#ffa0d1" strokeWidth="1.5" strokeDasharray="5 4" />
+              <circle cx={h.at[0]} cy={h.at[1]} r="13" fill="#ffa0d1" stroke="#000" strokeWidth="2" />
+              <text x={h.at[0]} y={h.at[1] + 5} textAnchor="middle" className="fill-black text-[14px] font-black">{i + 1}</text>
+              {scale > 1.5 && (
+                <text x={h.at[0]} y={h.at[1] + 30} textAnchor="middle" className="fill-white text-[9px] font-bold">
+                  {h.people.toLocaleString('en-US')} filming
+                </text>
+              )}
             </g>
-          );
-        })}
-        {PLACES.filter((p) => p.kind === 'stage').map((p) => {
-          const stage = SITE.stages.find((s) => s.id === p.id)!;
-          const [x, y] = centre(stage.area);
-          return (
-            <text key={p.id} x={x} y={y + (p.id === 'arena' ? 26 : -16)} textAnchor="middle" className="fill-white text-[13px] font-black uppercase tracking-wider">
-              {p.name}
-            </text>
-          );
-        })}
-        {found.map((h, i) => (
-          <g key={`${h.at[0]}-${h.at[1]}`}>
-            <circle cx={h.at[0]} cy={h.at[1]} r={HOTSPOT_RADIUS} fill="none" stroke="#ffa0d1" strokeWidth="1.5" strokeDasharray="5 4" />
-            <circle cx={h.at[0]} cy={h.at[1]} r="13" fill="#ffa0d1" stroke="#000" strokeWidth="2" />
-            <text x={h.at[0]} y={h.at[1] + 5} textAnchor="middle" className="fill-black text-[14px] font-black">{i + 1}</text>
-          </g>
-        ))}
-      </svg>
+          ))}
+        </svg>
+      </div>
+      <div className="absolute right-3 top-3 flex flex-col gap-2">
+        <button type="button" className={control} aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => zoomBy(2)}>+</button>
+        <button type="button" className={control} aria-label="Zoom out" disabled={scale <= 1} onClick={() => zoomBy(0.5)}>−</button>
+      </div>
+      {scale > 1 && (
+        <button
+          type="button"
+          className="absolute left-3 top-3 rounded-full border border-line bg-panel/90 px-4 py-1.5 text-sm font-bold hover:border-ink"
+          onClick={() => onView(WHOLE)}
+        >
+          ← Whole site
+        </button>
+      )}
       {empty && (
         <p className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full border border-line bg-panel px-4 py-1.5 text-sm text-muted">
-          Nobody filmed in the last {minutes} minutes
+          Nobody filmed {words}
         </p>
       )}
       <figcaption className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-muted">
         Fewer
-        <span className="h-2 w-20 rounded-full" style={{ background: 'linear-gradient(90deg, rgba(90,170,255,0.15), #5aaaff, #ff6ebe, #fff)' }} />
-        More people filming
+        <span className="h-2 w-20 rounded-full" style={{ background: 'linear-gradient(90deg, rgba(70,60,200,0.3), #463cc8, #46aaff, #ff6ebe, #fff)' }} />
+        More people filming · click to zoom
       </figcaption>
     </figure>
   );
 }
 
 /** The site plan: sea, beach, grounds, lawns, walks, buildings and labels. Drawn once. */
-function BaseMap() {
+const BaseMap = memo(function BaseMap() {
   const label = (p: Pt, text: string, size = 10) => {
     const [x, y] = view(p);
     return <text x={x} y={y} textAnchor="middle" className="fill-[#8a8a8a] font-bold uppercase tracking-wider" style={{ fontSize: size }}>{text}</text>;
@@ -191,7 +285,7 @@ function BaseMap() {
       })}
     </svg>
   );
-}
+});
 
 const line = ([a, b]: Pt[]) => {
   const [x1, y1] = view(a!);
@@ -205,6 +299,14 @@ function centre(area: Pt[]): [number, number] {
 }
 
 /** Paints the crowd as heat: pale blue where a few film, pink where many do, white at the peaks. */
+/** Each person warms the cells around them, fading with distance. */
+const KERNEL = 7;
+const WEIGHTS = Array.from({ length: (2 * KERNEL + 1) ** 2 }, (_, i) => {
+  const dr = Math.floor(i / (2 * KERNEL + 1)) - KERNEL;
+  const dc = (i % (2 * KERNEL + 1)) - KERNEL;
+  return Math.exp(-(dc * dc + dr * dr) / 14);
+});
+
 function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
   const cell = 5;
   const cols = Math.ceil(VIEW_W / cell);
@@ -217,12 +319,12 @@ function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
   for (const [x, y] of spots) {
     const c = Math.floor(x / cell);
     const r = Math.floor(y / cell);
-    for (let dr = -5; dr <= 5; dr++) {
-      for (let dc = -5; dc <= 5; dc++) {
+    for (let dr = -KERNEL; dr <= KERNEL; dr++) {
+      for (let dc = -KERNEL; dc <= KERNEL; dc++) {
         const cc = c + dc;
         const rr = r + dr;
         if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue;
-        grid[rr * cols + cc]! += Math.exp(-(dc * dc + dr * dr) / 8);
+        grid[rr * cols + cc]! += WEIGHTS[(dr + KERNEL) * (2 * KERNEL + 1) + dc + KERNEL]!;
       }
     }
   }
@@ -230,21 +332,23 @@ function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
   const sorted = [...grid].filter((v) => v > 0).sort((a, b) => a - b);
   const top = sorted[Math.floor(sorted.length * 0.99)] ?? 1;
   const image = ctx.createImageData(cols, rows);
-  // Quiet ground stays dark: below LOW nothing shows, then blue, pink and white at the peaks.
-  const LOW = 0.14;
-  const stops: [number, [number, number, number]][] = [[LOW, [90, 170, 255]], [0.5, [255, 110, 190]], [1, [255, 255, 255]]];
+  // A power under one lifts the thin crowd between places, so the heat reads as a spread, not dots.
+  // Quiet ground stays dark: below LOW nothing shows, then indigo, blue, pink and white at the peaks.
+  const LOW = 0.15;
+  const stops: [number, [number, number, number]][] = [[LOW, [70, 60, 200]], [0.42, [70, 170, 255]], [0.7, [255, 110, 190]], [1, [255, 255, 255]]];
   for (let i = 0; i < grid.length; i++) {
-    const t = Math.min(1, grid[i]! / top);
+    const t = Math.min(1, grid[i]! / top) ** 0.6;
     if (t < LOW) continue;
-    const k = t < 0.5 ? 0 : 1;
+    let k = 0;
+    while (t > stops[k + 1]![0]) k++;
     const [a, [r1, g1, b1]] = stops[k]!;
     const [b, [r2, g2, b2]] = stops[k + 1]!;
     const f = (t - a) / (b - a);
     image.data[i * 4] = r1 + (r2 - r1) * f;
     image.data[i * 4 + 1] = g1 + (g2 - g1) * f;
     image.data[i * 4 + 2] = b1 + (b2 - b1) * f;
-    const rise = Math.min(1, (t - LOW) / 0.3);
-    image.data[i * 4 + 3] = 255 * rise * rise * (3 - 2 * rise);
+    const rise = Math.min(1, (t - LOW) / 0.35);
+    image.data[i * 4 + 3] = 235 * rise * rise * (3 - 2 * rise);
   }
   ctx.putImageData(image, 0, 0);
 }

@@ -208,7 +208,7 @@ function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: numb
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className={heading.replace('mb-3 ', '')}>
-          Last prompt · {clock(showAt)} · {prompt.label}
+          Last prompt · {clock(showAt)}
           {left > 0 && <span className="ml-3 text-accent">zero in {left} s</span>}
         </h2>
         <EditorLink prompt={prompt} className="py-1.5" />
@@ -374,7 +374,7 @@ function History({ prompts }: { prompts: PromptDetail[] }) {
       <table className="w-full whitespace-nowrap text-left text-sm">
         <thead className="text-muted">
           <tr>
-            {['Zero', 'Kind', 'Label', 'Sent', 'In time', 'Clips', 'Kept', 'Rejected', 'Late clips', ''].map((h) => (
+            {['Zero', 'Kind', 'Sent', 'In time', 'Clips', 'Kept', 'Rejected', 'Late clips', ''].map((h) => (
               <th key={h} className="py-1 pr-4 font-medium">{h}</th>
             ))}
           </tr>
@@ -384,7 +384,6 @@ function History({ prompts }: { prompts: PromptDetail[] }) {
             <tr key={p.promptId} className="border-t border-line">
               <td className="py-2 pr-4">{clock(p.showAt)}</td>
               <td className="pr-4"><Kind kind={p.kind} /></td>
-              <td className="pr-4">{p.label}</td>
               <td className="pr-4">{p.counts.sent}</td>
               <td className="pr-4">{p.counts.receivedBeforeShowAt} of {p.deliveries.length}</td>
               <td className="pr-4">{p.counts.clips}</td>

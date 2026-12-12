@@ -1,39 +1,36 @@
 import { expect, test } from 'bun:test';
-import { busyBlocks, MIN_BLOCKS } from '../src/busy';
+import { blockFor, busyBlocks } from '../src/busy';
 
 const min = 60_000;
 const t0 = Date.parse('2026-12-12T12:40:00Z');
 
-test('no videos, no blocks', () => {
-  expect(busyBlocks([])).toEqual([]);
+test('no window, no blocks', () => {
+  expect(busyBlocks([t0], t0, t0 - 1, min)).toEqual([]);
 });
 
-test('videos in one block still give an hour of blocks, the busy one last', () => {
-  const blocks = busyBlocks([t0 + 47_000, t0 + 48_000, t0 + 55_000]);
-  expect(blocks).toHaveLength(MIN_BLOCKS);
+test('every block in the window shows, empty ones too', () => {
+  const blocks = busyBlocks([], t0, t0 + 10 * min, min);
+  expect(blocks).toHaveLength(11);
+  expect(blocks.every((b) => b.count === 0)).toBe(true);
+});
+
+test('one busy minute is one bar among the rest of the window', () => {
+  const blocks = busyBlocks([t0 + 47_000, t0 + 48_000, t0 + 55_000], t0 - 9 * min, t0 + min - 1, min);
+  expect(blocks).toHaveLength(10);
   expect(blocks.at(-1)).toEqual({ at: t0, count: 3 });
   expect(blocks.slice(0, -1).every((b) => b.count === 0)).toBe(true);
-  expect(blocks[0]!.at).toBe(t0 - 55 * min);
 });
 
-test('blocks are 5 minutes apart with no gaps, and every video is counted once', () => {
-  const times = [t0, t0 + 4 * min, t0 + 5 * min, t0 + 31 * min, t0 + 31 * min + 1];
-  const blocks = busyBlocks(times);
-  for (let i = 1; i < blocks.length; i++) expect(blocks[i]!.at - blocks[i - 1]!.at).toBe(5 * min);
-  expect(blocks.reduce((n, b) => n + b.count, 0)).toBe(times.length);
-  expect(blocks.find((b) => b.at === t0)!.count).toBe(2);
-  expect(blocks.find((b) => b.at === t0 + 30 * min)!.count).toBe(2);
+test('videos outside the window are left out, each inside counted once', () => {
+  const times = [t0 - 1, t0, t0 + 4 * min, t0 + 5 * min, t0 + 10 * min + 1];
+  const blocks = busyBlocks(times, t0, t0 + 10 * min, 5 * min);
+  expect(blocks.reduce((n, b) => n + b.count, 0)).toBe(3);
+  expect(blocks.map((b) => b.count)).toEqual([2, 1, 0]);
 });
 
-test('more than an hour of videos runs from the first block to the last', () => {
-  const blocks = busyBlocks([t0, t0 + 100 * min]);
-  expect(blocks[0]!.at).toBe(t0);
-  expect(blocks.at(-1)!.at).toBe(t0 + 100 * min);
-  expect(blocks).toHaveLength(21);
-});
-
-test('videos older than 3 hours before the newest are left out', () => {
-  const blocks = busyBlocks([t0, t0 + 4 * 60 * min]);
-  expect(blocks.reduce((n, b) => n + b.count, 0)).toBe(1);
-  expect(blocks).toHaveLength(MIN_BLOCKS);
+test('block size follows the window', () => {
+  expect(blockFor(10 * min)).toBe(min);
+  expect(blockFor(30 * min)).toBe(min);
+  expect(blockFor(60 * min)).toBe(2 * min);
+  expect(blockFor(6 * 60 * min)).toBe(10 * min);
 });

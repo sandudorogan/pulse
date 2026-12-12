@@ -110,7 +110,7 @@ function Moment(props: { prompt: PromptDetail; now: number; devices: Device[]; c
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div>
           <p className={overline}>
-            {prompt.kind === 'key' ? 'Key moment' : 'Random moment'} · {prompt.label} · zero at {clock(showAt)}
+            {prompt.kind === 'key' ? 'Key moment' : 'Random moment'} · zero at {clock(showAt)}
           </p>
           {before ? (
             <p aria-live="polite" className="mt-2 flex items-baseline gap-5">

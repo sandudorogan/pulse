@@ -1,11 +1,4 @@
-// "Busiest moments" on the Analytics page: videos counted per few-minute block.
-
-/** Videos are grouped into blocks of this many minutes. */
-export const BLOCK_MIN = 5;
-/** The chart always spans at least this many blocks, an hour, so one busy block is one bar. */
-export const MIN_BLOCKS = 12;
-/** Only the last this many hours with videos are shown. */
-const HOURS = 3;
+// "Busiest moments" on the Analytics page: videos counted per block of time.
 
 export interface Block {
   /** Start of the block, in ms. */
@@ -13,21 +6,26 @@ export interface Block {
   count: number;
 }
 
-/** Videos per block, oldest first, ending at the newest video's block. Empty with no videos. */
-export function busyBlocks(times: number[]): Block[] {
-  if (!times.length) return [];
-  const size = BLOCK_MIN * 60_000;
-  const last = Math.max(...times);
-  const end = Math.floor(last / size) * size;
-  const from = Math.floor((last - HOURS * 3_600_000) / size) * size;
+/** Videos per block of `blockMs` from `from` to `to`, oldest first, every block shown, empty ones too. */
+export function busyBlocks(times: number[], from: number, to: number, blockMs: number): Block[] {
+  if (to < from) return [];
+  const first = Math.floor(from / blockMs) * blockMs;
+  const last = Math.floor(to / blockMs) * blockMs;
   const counts = new Map<number, number>();
   for (const t of times) {
-    if (t < from) continue;
-    const at = Math.floor(t / size) * size;
+    if (t < from || t > to) continue;
+    const at = Math.floor(t / blockMs) * blockMs;
     counts.set(at, (counts.get(at) ?? 0) + 1);
   }
-  const first = Math.min(...counts.keys(), end - (MIN_BLOCKS - 1) * size);
   const list: Block[] = [];
-  for (let at = first; at <= end; at += size) list.push({ at, count: counts.get(at) ?? 0 });
+  for (let at = first; at <= last; at += blockMs) list.push({ at, count: counts.get(at) ?? 0 });
   return list;
+}
+
+/** A block size that gives a readable number of bars for the window. */
+export function blockFor(windowMs: number): number {
+  const min = 60_000;
+  if (windowMs <= 30 * min) return min;
+  if (windowMs <= 60 * min) return 2 * min;
+  return 10 * min;
 }
