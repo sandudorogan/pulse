@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Animated, PanResponder, Pressable, StyleSheet, Text, useAnimatedValue, useWindowDimensions, View } from 'react-native';
+import { Alert, Animated, PanResponder, Platform, Pressable, Share, StyleSheet, Text, useAnimatedValue, useWindowDimensions, View } from 'react-native';
 import { Slider } from '@expo/ui/community/slider';
 import { useEvent } from 'expo';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
@@ -124,6 +124,7 @@ function Controls({ player, uri, onPlay }: { player: VideoPlayer; uri: string; o
 
   const share = async () => {
     try {
+      if (Platform.OS === 'ios') return await Share.share({ url: uri });
       const { shareAsync } = await import('expo-sharing');
       await shareAsync(uri, { mimeType: 'video/mp4' });
     } catch {
