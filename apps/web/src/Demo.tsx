@@ -54,7 +54,7 @@ function Standby({ phones }: { phones: Device[] }) {
   return (
     <>
       <div>
-        <p className={overline}>Festival Pulse · buffered trigger</p>
+        <p className={overline}>Pulse · buffered trigger</p>
         <h2 className="mt-3 text-5xl font-extrabold tracking-tight lg:text-7xl">Ready to fire</h2>
         <p className="mt-4 max-w-3xl text-lg text-muted lg:text-2xl">
           {phones.length
