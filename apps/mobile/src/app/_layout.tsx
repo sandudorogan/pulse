@@ -46,6 +46,7 @@ export default function RootLayout() {
             gestureEnabled: false,
           }}
         />
+        <Stack.Screen name="clips" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="prompt/[id]" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
     </>

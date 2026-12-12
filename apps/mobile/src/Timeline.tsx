@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { router, useIsFocused } from 'expo-router';
 import type { ScheduleSlot } from '@pulse/shared';
 import { groupClips } from './groupClips';
@@ -10,6 +9,7 @@ import { timelineOwners, timelineRows } from './timelineRows';
 import { api, scheduleEvents } from './session';
 import { useStore } from './state';
 import { readJsonArray, writeJson } from './storage';
+import { useThumbnail } from './thumbnail';
 import { theme } from './theme';
 import { Card, s } from './ui';
 import { useClips, type QueuedClip } from './uploads';
@@ -70,12 +70,11 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   return (
     <FlatList
       data={rows}
-      contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom + 176 }}
+      contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom + space.xl }}
       ListHeaderComponent={
         <View style={{ gap: space.md, marginBottom: space.md }}>
           {children}
-          <Text style={s.title}>Timeline</Text>
-          {!slots.length && !clips.length && <Text style={s.dim}>The timetable shows up here once the organisers publish it.</Text>}
+          {!slots.length && !clips.length && <Text style={s.dim}>No clips yet. Your first countdown will show up here.</Text>}
         </View>
       }
       renderItem={({ item, index }) => {
@@ -159,28 +158,7 @@ function Slot({ slot, videos, active, inline }: { inline: boolean; slot: Schedul
 function Clip({ clip, event, thumbnail }: { clip: QueuedClip; event?: ScheduleSlot; thumbnail?: boolean }) {
   const { fileUri, durationMs } = clip;
   const label = event?.artist ?? clip.label;
-  const [frame, setFrame] = useState<VideoThumbnail>();
-
-  useEffect(() => {
-    const player = createVideoPlayer(null);
-    let released = false;
-    function release() {
-      if (released) return;
-      released = true;
-      sub.remove();
-      player.release();
-    }
-    const sub = player.addListener('statusChange', ({ status }) => {
-      if (status === 'error') return release();
-      if (status !== 'readyToPlay') return;
-      player.generateThumbnailsAsync([durationMs / 2000], { maxWidth: 640 })
-        .then(([image]) => setFrame(image))
-        .catch(console.warn)
-        .finally(release);
-    });
-    player.replaceAsync(fileUri).catch(release);
-    return release;
-  }, [fileUri, durationMs]);
+  const frame = useThumbnail(fileUri, durationMs);
 
   const seconds = Math.round(durationMs / 1000);
 
