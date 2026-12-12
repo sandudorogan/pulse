@@ -1,0 +1,224 @@
+// Clips, master-feed segments, the schedule, and the files behind them. Spec section 5.
+import { mkdirSync } from 'node:fs';
+import { rename, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { LATE_AFTER_SECONDS, type ScheduleImportResponse } from '@pulse/shared';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { ClipChecker } from './clipCheck';
+import type { Store } from './db';
+import { thumbnail, toTransportStream } from './ffmpeg';
+import type { Hub } from './hub';
+import { isDate, toServerTimeOnNight } from './schedule';
+
+const FOLDERS = ['clips', 'thumbs', 'segments', 'raw'] as const;
+const SERVED = ['clips', 'thumbs', 'segments'];
+const FILE_NAME = /^[A-Za-z0-9_-]+\.(mp4|jpg|ts)$/;
+const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', ts: 'video/mp2t' } as const;
+
+const wholeNumber = z.coerce.number().int().nonnegative();
+const clipFields = z.object({
+  // The id becomes a file name, so it may not hold path characters.
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+  promptId: z.string().min(1),
+  deviceId: z.string().min(1),
+  recordedAt: wholeNumber,
+  durationMs: wholeNumber,
+});
+const segmentFields = z.object({
+  deviceId: z.string().min(1),
+  seq: wholeNumber,
+  startedAt: wholeNumber,
+  durationMs: wholeNumber,
+});
+const clipQuery = z.object({
+  promptId: z.string().optional(),
+  from: z.coerce.number().optional(),
+  to: z.coerce.number().optional(),
+  status: z.enum(['uploaded', 'kept', 'rejected', 'review']).optional(),
+  late: z.enum(['true', 'false']).optional(),
+  sort: z.enum(['time', 'brightness', 'duration']).default('time'),
+  q: z.string().optional(),
+});
+const slotBody = z.object({
+  stage: z.string().trim().min(1).max(100),
+  artist: z.string().trim().min(1).max(200),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  endGuessed: z.boolean(),
+});
+const scheduleBody = z.object({
+  night: z.string().refine(isDate, 'night must be YYYY-MM-DD'),
+  slots: z.array(z.unknown()).max(500),
+});
+
+/** Multipart body split into checked fields and the uploaded file. */
+async function form<T>(req: { formData(): Promise<FormData> }, schema: z.ZodType<T>) {
+  const data = await req.formData().catch(() => null);
+  const file = data?.get('file');
+  if (!data || !(file instanceof Blob) || file.size === 0) return { error: 'a multipart "file" is required' } as const;
+  const values: Record<string, unknown> = {};
+  data.forEach((value, name) => {
+    values[name] = value;
+  });
+  const fields = schema.safeParse(values);
+  if (!fields.success) return { error: z.prettifyError(fields.error) } as const;
+  return { fields: fields.data, file } as const;
+}
+
+/** Writes beside the target first, so a half-written file is never served. */
+async function save(file: Blob, path: string) {
+  const part = `${path}.${crypto.randomUUID()}.part`;
+  await Bun.write(part, file);
+  await rename(part, path);
+}
+
+export function createMedia(store: Store, hub: Hub, dataDir: string, checker: ClipChecker) {
+  for (const folder of FOLDERS) mkdirSync(join(dataDir, folder), { recursive: true });
+  const api = new Hono();
+
+  api.post('/clips', async (c) => {
+    const upload = await form(c.req, clipFields);
+    if ('error' in upload) return c.json({ error: upload.error }, 400);
+    const { fields, file } = upload;
+    const existing = store.getClip(fields.id);
+    if (existing) return c.json(existing);
+    const prompt = store.getPrompt(fields.promptId);
+    if (!prompt || !store.getDevice(fields.deviceId)) return c.json({ error: 'unknown prompt or device' }, 404);
+
+    const path = join(dataDir, 'clips', `${fields.id}.mp4`);
+    await save(file, path);
+    const middle = fields.durationMs / 2000;
+    const hasThumb = await thumbnail(path, join(dataDir, 'thumbs', `${fields.id}.jpg`), middle, 512);
+    store.insertClip({
+      ...fields,
+      late: fields.recordedAt > prompt.showAt + LATE_AFTER_SECONDS * 1000,
+      file: `${fields.id}.mp4`,
+      thumb: hasThumb ? `${fields.id}.jpg` : null,
+      uploadedAt: Date.now(),
+    });
+    const clip = store.getClip(fields.id)!;
+    hub.toPanels({ type: 'clip', clip });
+    checker.add(clip.id);
+    return c.json(clip, 201);
+  });
+
+  api.get('/clips', (c) => {
+    const query = clipQuery.safeParse(c.req.query());
+    if (!query.success) return c.json({ error: z.prettifyError(query.error) }, 400);
+    const { late, ...rest } = query.data;
+    return c.json(store.listClips({ ...rest, late: late === undefined ? undefined : late === 'true' }));
+  });
+
+  api.patch('/clips/:id', async (c) => {
+    const body = z.object({ status: z.enum(['kept', 'rejected']) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: z.prettifyError(body.error) }, 400);
+    const id = c.req.param('id');
+    if (!store.getClip(id)) return c.json({ error: 'unknown clip' }, 404);
+    store.setClipStatus(id, body.data.status);
+    const clip = store.getClip(id)!;
+    hub.toPanels({ type: 'clip', clip });
+    return c.json(clip);
+  });
+
+  api.post('/segments', async (c) => {
+    const upload = await form(c.req, segmentFields);
+    if ('error' in upload) return c.json({ error: upload.error }, 400);
+    const { fields, file } = upload;
+    if (store.getDevice(fields.deviceId)?.role !== 'master') return c.json({ error: 'not a master device' }, 403);
+    const existing = store.findSegment(fields.deviceId, fields.seq);
+    if (existing) return c.json(existing);
+
+    const id = crypto.randomUUID();
+    // The master app records .mov; ffmpeg reads the container from the content.
+    const raw = join(dataDir, 'raw', `${id}.mov`);
+    await save(file, raw);
+    if (!(await toTransportStream(raw, join(dataDir, 'segments', `${id}.ts`)))) {
+      await rm(raw, { force: true });
+      return c.json({ error: 'not a readable video' }, 422);
+    }
+    const hasThumb = await thumbnail(raw, join(dataDir, 'thumbs', `${id}.jpg`), 0, 160);
+    store.insertSegment({ ...fields, id, file: `${id}.ts`, thumb: hasThumb ? `${id}.jpg` : null });
+    const segment = store.findSegment(fields.deviceId, fields.seq)!;
+    hub.toPanels({ type: 'segment', segment });
+    return c.json(segment, 201);
+  });
+
+  api.get('/segments', (c) => c.json(store.listSegments()));
+
+  api.get('/master/live.m3u8', (c) => {
+    const segments = store.listSegments();
+    const longest = Math.max(7, ...segments.map((s) => Math.ceil(s.durationMs / 1000)));
+    const lines = [
+      '#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${longest}`,
+      '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:EVENT',
+      ...segments.flatMap((s) => [
+        '#EXT-X-DISCONTINUITY',
+        `#EXT-X-PROGRAM-DATE-TIME:${new Date(s.startedAt).toISOString()}`,
+        `#EXTINF:${(s.durationMs / 1000).toFixed(3)},`,
+        s.fileUrl,
+      ]),
+    ];
+    return c.body(`${lines.join('\n')}\n`, 200, {
+      'content-type': 'application/vnd.apple.mpegurl',
+      'cache-control': 'no-store',
+    });
+  });
+
+  api.post('/schedule/import', async (c) => {
+    const body = scheduleBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: z.prettifyError(body.error) }, 400);
+    const { night } = body.data;
+    const rejected: ScheduleImportResponse['rejected'] = [];
+    const slots = body.data.slots.flatMap((raw, index) => {
+      const slot = slotBody.safeParse(raw);
+      if (!slot.success) {
+        rejected.push({ index, reason: z.prettifyError(slot.error) });
+        return [];
+      }
+      const startsAt = toServerTimeOnNight(night, slot.data.startsAt);
+      const endsAt = toServerTimeOnNight(night, slot.data.endsAt);
+      if (startsAt === null || endsAt === null) {
+        rejected.push({ index, reason: 'times must be HH:MM' });
+        return [];
+      }
+      if (endsAt <= startsAt) {
+        rejected.push({ index, reason: 'ends before it starts' });
+        return [];
+      }
+      return [{ ...slot.data, id: crypto.randomUUID(), night, startsAt, endsAt, source: 'import' as const }];
+    });
+    // Nothing readable must not wipe a night that was imported before.
+    if (slots.length) {
+      store.replaceNight(night, slots);
+      hub.toPanels({ type: 'schedule', night });
+    }
+    return c.json({ stored: slots.length, rejected } satisfies ScheduleImportResponse);
+  });
+
+  api.get('/schedule', (c) => c.json(store.listSchedule(c.req.query('night'))));
+
+  /** A stored upload. Range requests let the browser seek. */
+  async function serveFile(folder: string, name: string, range: string | undefined): Promise<Response> {
+    const missing = new Response('not found', { status: 404 });
+    if (!SERVED.includes(folder) || !FILE_NAME.test(name)) return missing;
+    const file = Bun.file(join(dataDir, folder, name));
+    if (!(await file.exists())) return missing;
+    const headers: Record<string, string> = {
+      'content-type': TYPES[name.split('.')[1] as keyof typeof TYPES],
+      'accept-ranges': 'bytes',
+    };
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range ?? '');
+    if (!match || (!match[1] && !match[2])) return new Response(file, { headers });
+    // "bytes=-500" means the last 500 bytes.
+    const start = match[1] ? Number(match[1]) : Math.max(0, file.size - Number(match[2]));
+    const end = match[1] && match[2] ? Math.min(Number(match[2]), file.size - 1) : file.size - 1;
+    if (start > end) {
+      return new Response(null, { status: 416, headers: { 'content-range': `bytes */${file.size}` } });
+    }
+    headers['content-range'] = `bytes ${start}-${end}/${file.size}`;
+    return new Response(file.slice(start, end + 1), { status: 206, headers });
+  }
+
+  return { api, serveFile };
+}
