@@ -14,6 +14,8 @@ const LANES = 4;
 const EXPANDED_LANES = 12;
 const LANE_PX = 52;
 const EXPANDED_KEY = 'pulse-clips-expanded';
+// Room for one ruler label, "18:36:45", with space either side.
+const LABEL_PX = 80;
 
 /** Spreads overlapping clips over lanes, first free lane wins; past `most`, they share. */
 function lanes(clips: Clip[], most: number): { lane: Map<string, number>; used: number } {
@@ -55,6 +57,15 @@ export function Timeline(props: {
   const drag = useRef<{ x: number; time: number } | null>(null);
   const [preview, setPreview] = useState<Range | null>(null);
   const [expanded, setExpanded] = useState(() => localStorage.getItem(EXPANDED_KEY) === '1');
+  // The ruler's width, so its labels never run into each other.
+  const [areaWidth, setAreaWidth] = useState(800);
+  useEffect(() => {
+    const box = area.current;
+    if (!box) return;
+    const watch = new ResizeObserver(([entry]) => entry && setAreaWidth(entry.contentRect.width));
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
 
   const left = (t: number) => `${((t - view.from) / (view.to - view.from)) * 100}%`;
   const width = (from: number, to: number) => `${((to - from) / (view.to - view.from)) * 100}%`;
@@ -72,7 +83,7 @@ export function Timeline(props: {
   const { lane, used } = lanes(inView, expanded ? EXPANDED_LANES : LANES);
   const clipsHeight = expanded && blocks ? Math.max(1, used) * LANE_PX + 4 : 36;
   const bins = countBins(props.clips.map((c) => c.recordedAt), view, BINS);
-  const { marks, step } = ticks(view);
+  const { marks, step } = ticks(view, Math.max(2, Math.floor(areaWidth / LABEL_PX)));
   const zoomed = view.from > props.full.from || view.to < props.full.to;
   const zoomTo = (range: Range) => props.onZoom(within(range, props.full));
 
@@ -216,7 +227,7 @@ export function Timeline(props: {
                   aria-label={`Clip at ${new Date(c.recordedAt).toLocaleTimeString('en-GB')}`}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => props.onFocus(c)}
-                  className={`absolute flex min-w-2 items-end overflow-hidden rounded-md border-2 bg-surface-2 pb-0.5 text-left text-[11px] tabular-nums ${statusBorder(c)} ${
+                  className={`@container absolute z-20 flex min-w-2 items-end overflow-hidden rounded-md border-2 bg-surface-2 pb-0.5 text-left text-[11px] tabular-nums ${statusBorder(c)} ${
                     c.id === props.focused ? 'outline-2 outline-offset-1 outline-ink' : ''
                   } ${c.status === 'rejected' ? 'opacity-60' : ''}`}
                   style={{
@@ -230,8 +241,10 @@ export function Timeline(props: {
                     backgroundRepeat: 'repeat-x',
                   }}
                 >
-                  <span className="ml-1 truncate rounded bg-black/70 px-1 text-ink">
-                    {new Date(c.recordedAt).toLocaleTimeString('en-GB')} · {Math.round(c.durationMs / 1000)} s
+                  {/* Only what fits: the length on a narrow block, the time too on a wide one, never "1…". */}
+                  <span className="ml-0.5 hidden whitespace-nowrap rounded bg-black/70 px-1 text-ink @[2.5rem]:inline">
+                    <span className="hidden @[7.5rem]:inline">{new Date(c.recordedAt).toLocaleTimeString('en-GB')} · </span>
+                    {Math.round(c.durationMs / 1000)} s
                   </span>
                 </button>
               ))
@@ -265,7 +278,7 @@ export function Timeline(props: {
           {props.prompts.filter((p) => p.showAt >= view.from && p.showAt <= view.to).map((p) => (
             <div
               key={p.promptId}
-              className="absolute inset-y-6 w-0.5 bg-accent"
+              className="pointer-events-none absolute top-6 bottom-0 z-10 w-0.5 -translate-x-1/2 bg-accent/80"
               style={{ left: left(p.showAt) }}
               title={`${p.kind === 'key' ? 'Key moment' : 'Random moment'} · ${hourMinute(p.showAt)}`}
             >
@@ -275,12 +288,12 @@ export function Timeline(props: {
 
           {selection && (
             <div
-              className="pointer-events-none absolute inset-y-6 border border-accent bg-accent/15"
+              className="pointer-events-none absolute top-6 bottom-0 z-10 border border-accent bg-accent/10"
               style={{ left: left(selection.from), width: width(selection.from, selection.to) }}
             />
           )}
           {props.playhead !== null && props.playhead >= view.from && props.playhead <= view.to && (
-            <div className="pointer-events-none absolute inset-y-0 w-px bg-ink" style={{ left: left(props.playhead) }} />
+            <div className="pointer-events-none absolute inset-y-0 z-20 w-px bg-ink" style={{ left: left(props.playhead) }} />
           )}
         </div>
       </div>

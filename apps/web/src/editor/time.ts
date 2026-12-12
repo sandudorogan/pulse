@@ -60,10 +60,10 @@ export function windowOf(ranges: Range[]): Range | null {
   return { from: from - pad, to: to + pad };
 }
 
-/** Round clock marks, at most ten across the window, and their spacing. */
-export function ticks({ from, to }: Range): { marks: number[]; step: number } {
+/** Round clock marks, at most `most` across the window, and their spacing. */
+export function ticks({ from, to }: Range, most = 10): { marks: number[]; step: number } {
   const step =
-    [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800].map((s) => s * 1000).find((s) => (to - from) / s <= 10) ??
+    [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800].map((s) => s * 1000).find((s) => (to - from) / s <= most) ??
     360 * 60_000;
   const marks: number[] = [];
   for (let t = Math.ceil(from / step) * step; t <= to; t += step) marks.push(t);
