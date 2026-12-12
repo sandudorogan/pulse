@@ -23,19 +23,25 @@ export default function ClipViewer() {
   const timeline = useMemo(() => [...clips].sort((a, b) => a.recordedAt - b.recordedAt), [clips]);
   const index = timeline.findIndex(c => c.id === current);
   const { height } = useWindowDimensions();
+  const closeThreshold = height / 3;
+  const dismiss = useAnimatedValue(0);
   const offset = useAnimatedValue(0);
   const swipe = useMemo(() => {
     function settle() {
+      dismiss.setValue(0);
       Animated.timing(offset, { toValue: 0, duration: 180, useNativeDriver: true }).start();
     }
 
     return PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx),
       onPanResponderGrant: () => offset.stopAnimation(),
-      onPanResponderMove: (_, { dy }) => offset.setValue(dy),
+      onPanResponderMove: (_, { dy }) => {
+        offset.setValue(Math.min(dy, closeThreshold));
+        dismiss.setValue(Math.max(0, dy - closeThreshold));
+      },
       onPanResponderTerminate: settle,
       onPanResponderRelease: (_, { dy }) => {
-        if (dy >= height / 3) return close();
+        if (dy >= closeThreshold) return close();
         const step = dy < 0 ? 1 : -1;
         const target = timeline[index + step];
         if (Math.abs(dy) >= 48 && index >= 0 && target) {
@@ -45,7 +51,7 @@ export default function ClipViewer() {
         settle();
       },
     });
-  }, [height, index, offset, timeline]);
+  }, [closeThreshold, dismiss, height, index, offset, timeline]);
   const focused = useIsFocused();
   const { top } = useSafeAreaInsets();
 
@@ -53,10 +59,11 @@ export default function ClipViewer() {
     <Animated.View
       {...swipe.panHandlers}
       testID={`clip-${current}`}
-      style={[s.screen, { transform: [{ translateY: offset }] }]}
+      style={[s.screen, { transform: [{ translateY: dismiss }] }]}
     >
-      <View style={styles.backdrop} />
-      {focused && <Playback key={current} uri={timeline[index]?.fileUri} />}
+      <Animated.View style={[s.screen, { transform: [{ translateY: offset }] }]}>
+        {focused && <Playback key={current} uri={timeline[index]?.fileUri} />}
+      </Animated.View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close video"
@@ -113,7 +120,6 @@ function Playback({ uri }: { uri?: string }) {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { position: 'absolute', top: '100%', width: '100%', height: '100%', backgroundColor: color.bg },
   close: {
     position: 'absolute', left: space.md, width: 44, height: 44, borderRadius: radius.pill,
     backgroundColor: color.surface, alignItems: 'center', justifyContent: 'center',
