@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
+import { requireNativeModule } from 'expo';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, type CameraType, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
@@ -21,6 +22,10 @@ import { theme } from '../../theme';
 const COUNTDOWN_SECONDS = 10;
 
 type Phase = 'loading' | 'countdown' | 'ready' | 'recording' | 'done' | 'expired';
+
+const persistentVideo = Platform.OS === 'ios' &&
+  requireNativeModule<{ persistentVideoAvailable?: boolean }>('ExpoCamera').persistentVideoAvailable === true;
+const canFlipWhileRecording = Platform.OS === 'android' || persistentVideo;
 
 const RING = 48; // 84 pt ring plus room for the 6 pt arc
 const STROKE = 6;
@@ -184,7 +189,7 @@ export default function PromptScreen() {
       drag.current = { id: String(identifier), y: pageY, lastY: pageY, zoom };
       return;
     }
-    if (!holding.current) return;
+    if (!holding.current || !canFlipWhileRecording) return;
     // A second finger while filming: on the switch button, it flips the camera and filming carries on.
     const box = flipRect.current;
     const slop = 16;
@@ -234,7 +239,7 @@ export default function PromptScreen() {
           style={StyleSheet.absoluteFill}
           facing={facing}
           zoom={zoom}
-          mode={Platform.OS === 'ios' ? 'persistentVideo' : 'video'}
+          mode={persistentVideo ? 'persistentVideo' : 'video'}
           videoQuality={VIDEO.quality}
           videoBitrate={VIDEO.bitrate}
           onCameraReady={() => setCameraReady(true)}
@@ -290,7 +295,7 @@ export default function PromptScreen() {
             {toast && <Text style={[st.recPill, st.recText, { marginBottom: theme.space.md }]}>{toast}</Text>}
             {(phase === 'ready' || phase === 'countdown') && <Text style={[s.body, st.recPill, { fontWeight: '800', marginBottom: theme.space.md }]}>{phase === 'countdown' ? 'Hold to start now' : 'Hold to film · 10 s max'}</Text>}
             <View style={st.controls}>
-              {showCamera && holdable && (
+              {showCamera && holdable && (!recording || canFlipWhileRecording) && (
                 <View
                   ref={flipBox}
                   style={st.flip}

@@ -73,6 +73,15 @@ index 0be9079..788ccaa 100644
 -export type CameraMode = 'picture' | 'video';
 +export type CameraMode = 'picture' | 'video' | 'persistentVideo';
  export type CameraRatio = '4:3' | '16:9' | '1:1';
+diff --git a/ios/CameraViewModule.swift b/ios/CameraViewModule.swift
+--- a/ios/CameraViewModule.swift
++++ b/ios/CameraViewModule.swift
+@@ -42,3 +42,5 @@
++    Property("persistentVideoAvailable") { true }
++
+     Property("toggleRecordingAsyncAvailable") {
+       if #available(iOS 18.0, *) { true } else { false }
+     }
 diff --git a/ios/Current/CameraEnums.swift b/ios/Current/CameraEnums.swift
 index 702fafa..8014209 100644
 --- a/ios/Current/CameraEnums.swift
