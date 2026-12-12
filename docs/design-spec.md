@@ -200,7 +200,7 @@ Long press on the swirl. Plain fields and switches from section 6. No extra styl
 **Android.** A custom card inside the system frame, so the countdown matches the Live Activity. A custom layout cannot be promoted to a Live Update; the look won over the promotion.
 
 - Small icon: white swirl. The card is colorized black.
-- Card: "PULSE" and a stage pill on top; below it a large pink (`#FF93D9`) line; under that, a muted line.
+- Card: "PULSE", a stage pill and a muted line on the left; the large pink (`#FF93D9`) timer or word on the right.
 - Until 10 s before zero: "Get ready" / "Phone up soon." Last 10 s: the system chronometer counting down / "Phone up. Filming in…". At zero: "Film now" / "Tap and hold to record".
 - The standard title and text are still set for screen readers.
 - Vibration: two short, one long.

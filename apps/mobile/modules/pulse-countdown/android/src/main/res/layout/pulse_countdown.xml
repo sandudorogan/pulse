@@ -1,68 +1,75 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The countdown card (design spec 8): PULSE and the stage pill, a large pink timer, a muted line. -->
+<!-- The countdown card (design spec 8): PULSE, the stage pill and a muted line on the left; the large pink timer on the right. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="match_parent"
   android:layout_height="wrap_content"
-  android:orientation="vertical"
+  android:gravity="center_vertical"
+  android:orientation="horizontal"
   android:paddingTop="4dp"
   android:paddingBottom="4dp">
 
   <LinearLayout
-    android:layout_width="match_parent"
+    android:layout_width="0dp"
     android:layout_height="wrap_content"
-    android:gravity="center_vertical"
-    android:orientation="horizontal">
-    <TextView
+    android:layout_weight="1"
+    android:orientation="vertical">
+    <LinearLayout
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:text="PULSE"
-      android:textColor="#FFFFFF"
-      android:textSize="15sp"
-      android:textStyle="bold" />
+      android:gravity="center_vertical"
+      android:orientation="horizontal">
+      <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="PULSE"
+        android:textColor="#FFFFFF"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+      <TextView
+        android:id="@+id/pulse_stage"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/pulse_stage_pill"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingStart="10dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="3dp"
+        android:textAllCaps="true"
+        android:textColor="#FFFFFF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    </LinearLayout>
     <TextView
-      android:id="@+id/pulse_stage"
+      android:id="@+id/pulse_text"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:layout_marginStart="8dp"
-      android:background="@drawable/pulse_stage_pill"
-      android:maxLines="1"
-      android:ellipsize="end"
-      android:paddingStart="10dp"
-      android:paddingTop="3dp"
-      android:paddingEnd="10dp"
-      android:paddingBottom="3dp"
-      android:textAllCaps="true"
-      android:textColor="#FFFFFF"
-      android:textSize="11sp"
-      android:textStyle="bold" />
+      android:layout_marginTop="6dp"
+      android:textColor="#99FFFFFF"
+      android:textSize="14sp" />
   </LinearLayout>
 
   <Chronometer
     android:id="@+id/pulse_timer"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:layout_marginTop="2dp"
+    android:layout_marginStart="12dp"
     android:fontFeatureSettings="tnum"
     android:includeFontPadding="false"
     android:textColor="#FF93D9"
-    android:textSize="44sp"
+    android:textSize="40sp"
     android:textStyle="bold" />
 
   <TextView
     android:id="@+id/pulse_big"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:layout_marginTop="2dp"
+    android:layout_marginStart="12dp"
     android:includeFontPadding="false"
+    android:maxLines="1"
     android:textColor="#FF93D9"
-    android:textSize="36sp"
+    android:textSize="26sp"
     android:textStyle="bold" />
-
-  <TextView
-    android:id="@+id/pulse_text"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
-    android:layout_marginTop="4dp"
-    android:textColor="#99FFFFFF"
-    android:textSize="14sp" />
 </LinearLayout>
