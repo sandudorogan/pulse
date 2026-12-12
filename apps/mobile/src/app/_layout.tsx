@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { setToolsButtonVisible } from 'expo-dev-client';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -6,6 +7,8 @@ import { startSession } from '../session';
 import { startUploads } from '../uploads';
 import { useStore } from '../state';
 import { theme } from '../theme';
+
+if (__DEV__) setToolsButtonVisible(false);
 
 const KEEP_AWAKE_TAG = 'pulse-enrolled';
 

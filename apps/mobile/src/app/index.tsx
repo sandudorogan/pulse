@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { serverNow } from '@pulse/app-kit';
 import JoinCard from '../JoinCard';
 import SettingsSheet from '../SettingsSheet';
@@ -13,7 +13,7 @@ import { theme } from '../theme';
 import { Dot, s } from '../ui';
 
 export default function Home() {
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const { connected, joined, lastPrompt, filmed, clockOffsetMs, lastError } = useStore((st) => st);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [now, setNow] = useState(() => serverNow(clockOffsetMs));
@@ -28,19 +28,21 @@ export default function Home() {
   const open = lastPrompt && !filmed.includes(lastPrompt.promptId) && now < lastPrompt.expiresAt ? lastPrompt : null;
 
   return (
-    <SafeAreaView style={s.screen}>
-      <View style={[s.row, s.pad]}>
-        <Text style={[s.hero, { flex: 1, color: theme.color.accent }]}>NIBIRU</Text>
-        <Dot on={connected} />
-        <Text style={s.dim}>{connected ? 'Live' : 'Offline'}</Text>
-        <Pressable style={styles.settings} hitSlop={4} accessibilityRole="button" accessibilityLabel="Settings" onPress={() => setSettingsOpen(true)}>
-          <Text style={s.title}>⚙︎</Text>
-        </Pressable>
-      </View>
+    <View style={s.screen}>
       <Timeline now={now}>
         <JoinCard />
         {lastError && !connected && <Text style={[s.dim, { color: theme.color.danger }]}>{lastError}</Text>}
       </Timeline>
+      <View pointerEvents="box-none" style={[s.row, styles.header, { top }]}>
+        <Text pointerEvents="none" style={[s.hero, styles.logo]}>NIBIRU</Text>
+        <View pointerEvents="none" style={[s.row, styles.status]}>
+          <Dot on={connected} />
+          <Text style={styles.statusText}>{connected ? 'Live' : 'Offline'}</Text>
+        </View>
+        <Pressable style={styles.settings} hitSlop={4} accessibilityRole="button" accessibilityLabel="Settings" onPress={() => setSettingsOpen(true)}>
+          <Text style={s.title}>⚙︎</Text>
+        </Pressable>
+      </View>
       {joined && (
         <Pressable
           accessibilityRole="button"
@@ -56,13 +58,23 @@ export default function Home() {
         </Pressable>
       )}
       {settingsOpen && <SettingsSheet onClose={() => setSettingsOpen(false)} />}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  header: { position: 'absolute', left: theme.space.lg, right: theme.space.lg, paddingVertical: theme.space.md },
+  logo: {
+    flex: 1, color: theme.color.accent, textShadowColor: theme.color.bg,
+    textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 },
+  },
+  status: {
+    backgroundColor: theme.color.scrim, borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.space.gap, paddingVertical: theme.space.sm,
+  },
+  statusText: { color: theme.color.text, fontSize: theme.font.small },
   settings: {
-    width: 40, height: 40, borderRadius: theme.radius.md, backgroundColor: theme.color.surface,
+    width: 40, height: 40, borderRadius: theme.radius.pill, backgroundColor: theme.color.scrim,
     alignItems: 'center', justifyContent: 'center',
   },
   record: {

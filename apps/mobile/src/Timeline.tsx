@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppState, FlatList, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { useIsFocused } from 'expo-router';
@@ -54,6 +55,7 @@ function time(ms: number) {
 }
 
 export default function Timeline({ now, children }: { now: number; children: ReactNode }) {
+  const { top, bottom } = useSafeAreaInsets();
   const slots = useSchedule();
   const clips = useClips();
   const rows = [
@@ -65,7 +67,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   return (
     <FlatList
       data={rows}
-      contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 96 }}
+      contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: top + 72, paddingBottom: bottom + 96 }}
       ListHeaderComponent={
         <View style={{ gap: space.gap, marginBottom: space.gap }}>
           {children}
@@ -151,7 +153,7 @@ function Clip({ clip }: { clip: QueuedClip }) {
 }
 
 const styles = StyleSheet.create({
-  line: { marginLeft: space.gap + space.sm + 5, height: space.md, width: 2, backgroundColor: color.border },
+  line: { marginLeft: 25, height: 24, width: 3, backgroundColor: color.accent },
   stamp: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start',
     backgroundColor: color.scrim, borderRadius: radius.pill, paddingVertical: space.xs, paddingHorizontal: space.sm,
