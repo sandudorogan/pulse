@@ -9,6 +9,20 @@ import { beforeZero, usePanel } from './panel';
 import { card, clock, control, heading, Shell, useAccessKey, useServerNow } from './ui';
 
 const LEADS = [5, LEAD_SECONDS, 30, 60];
+
+/** Opens this trigger's clips in the editor, in one editor tab that later clicks reuse. */
+function EditorLink({ prompt, className = '' }: { prompt: PromptDetail; className?: string }) {
+  return (
+    <a
+      className={`${control} inline-block text-xs font-bold normal-case tracking-normal hover:border-accent ${className}`}
+      href={editorFor(prompt.promptId)}
+      target="pulse-editor"
+      title={`Open the clips of ${prompt.label} at ${clock(prompt.showAt)} in the editor`}
+    >
+      Open in editor →
+    </a>
+  );
+}
 const EXPIRIES = [300, EXPIRY_SECONDS, 900, 1800];
 
 export function Operator() {
@@ -197,9 +211,7 @@ function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: numb
           Last prompt · {clock(showAt)} · {prompt.label}
           {left > 0 && <span className="ml-3 text-accent">zero in {left} s</span>}
         </h2>
-        <a className={`${control} text-sm font-bold`} href={editorFor(prompt.promptId)} title="Open the clips filmed for this trigger in the editor">
-          Open in editor →
-        </a>
+        <EditorLink prompt={prompt} className="py-1.5" />
       </div>
       <div className="grid grid-cols-3 gap-3">
         {([['Notified', counts.sent], ['Opened', opened], ['Uploaded', counts.clips]] as const).map(([name, value]) => (
@@ -379,11 +391,7 @@ function History({ prompts }: { prompts: PromptDetail[] }) {
               <td className="pr-4">{p.counts.kept}</td>
               <td className="pr-4">{p.counts.rejected}</td>
               <td className={`pr-4 ${p.counts.late ? 'text-warn' : ''}`}>{p.counts.late}</td>
-              <td className="text-right">
-                <a className="font-bold text-accent hover:underline" href={editorFor(p.promptId)} title="Open the clips filmed for this trigger in the editor">
-                  Open in editor →
-                </a>
-              </td>
+              <td className="py-1.5 text-right"><EditorLink prompt={p} className="py-1" /></td>
             </tr>
           ))}
         </tbody>
