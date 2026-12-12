@@ -136,7 +136,7 @@ describe('clip check', () => {
     expect(await checked()).toMatchObject({ status: 'review', description: null });
   });
 
-  test("does not overwrite an editor's decision", async () => {
+  test("does not overwrite an editor's decision, but still saves the description", async () => {
     const answer = Promise.withResolvers<Verdict>();
     let asked = false;
     const { prompt } = await boot(() => ((asked = true), answer.promise));
@@ -144,8 +144,10 @@ describe('clip check', () => {
     await until(() => asked);
     await send('/clips/clip-1', { status: 'kept' }, 'PATCH');
     answer.resolve({ ...fine, usable: false, reasons: ['shaky'] });
-    await Bun.sleep(50);
-    expect(await clip()).toMatchObject({ status: 'kept', rejectReasons: [] });
+    await until(async () => (await clip()).description !== null);
+    expect(await clip()).toMatchObject({
+      status: 'kept', rejectReasons: [], description: 'Crowd under pink lights', tags: ['crowd'],
+    });
   });
 
   test('finishes after a restart', async () => {
