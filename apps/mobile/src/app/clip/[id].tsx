@@ -7,12 +7,16 @@ import Svg, { Path } from 'react-native-svg';
 import { theme } from '../../theme';
 import { s } from '../../ui';
 import { useClips } from '../../uploads';
+import { feedClip } from '../../feed';
+import { api } from '../../session';
 
 const { color, radius, space } = theme;
 
 export default function ClipViewer() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const clip = useClips().find(c => c.id === id);
+  // Another phone's clip streams from the server, with the key header.
+  const other = clip ? undefined : feedClip(id);
   const focused = useIsFocused();
 
   return (
@@ -27,14 +31,14 @@ export default function ClipViewer() {
           <Path d="M6 6l12 12M18 6 6 18" />
         </Svg>
       </Pressable>
-      {focused && <Playback uri={clip?.fileUri} />}
+      {focused && <Playback uri={clip?.fileUri ?? other?.videoUrl} headers={other ? api.headers() : undefined} canShare={!!clip} />}
     </SafeAreaView>
   );
 }
 
-function Playback({ uri }: { uri?: string }) {
+function Playback({ uri, headers, canShare }: { uri?: string; headers?: Record<string, string>; canShare: boolean }) {
   const { bottom } = useSafeAreaInsets();
-  const player = useVideoPlayer(uri ?? null, p => p.play());
+  const player = useVideoPlayer(uri ? { uri, headers } : null, p => p.play());
   const { status } = useEvent(player, 'statusChange', { status: player.status });
 
   if (!uri || status === 'error') {
@@ -57,8 +61,8 @@ function Playback({ uri }: { uri?: string }) {
 
   return (
     <>
-      <VideoView style={[s.screen, { marginBottom: 64 + space.md * 2 }]} player={player} nativeControls contentFit="contain" />
-      <Pressable
+      <VideoView style={[s.screen, canShare && { marginBottom: 64 + space.md * 2 }]} player={player} nativeControls contentFit="contain" />
+      {canShare && <Pressable
         accessibilityRole="button"
         accessibilityLabel="Share video"
         onPress={share}
@@ -68,7 +72,7 @@ function Playback({ uri }: { uri?: string }) {
           strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
           <Path d="M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
         </Svg>
-      </Pressable>
+      </Pressable>}
     </>
   );
 }

@@ -1,7 +1,7 @@
 // REST client for apps/server. Pure TypeScript: works in both Expo apps.
 import {
   API_PREFIX, KEY_HEADER,
-  type AckRequest, type ActivePromptResponse, type ClipResponse, type ClipUploadFields,
+  type AckRequest, type ActivePromptResponse, type Clip, type ClipResponse, type Device, type ClipUploadFields,
   type DevicePatchRequest, type DeviceResponse, type DeviceUpsertRequest,
   type ScheduleImportRequest, type ScheduleImportResponse, type ScheduleResponse, type SegmentResponse,
   type SegmentUploadFields, type TimeResponse,
@@ -72,6 +72,12 @@ export class PulseApi {
     return this.request<SegmentResponse>('POST', '/segments', toForm(fields, file), UPLOAD_TIMEOUT_MS);
   }
   schedule() { return this.request<ScheduleResponse>('GET', '/schedule'); }
+  /** Every clip on the server, oldest first. */
+  clips() { return this.request<Clip[]>('GET', '/clips'); }
+  devices() { return this.request<Device[]>('GET', '/devices'); }
+  /** A media file the server serves outside /api, such as Clip.fileUrl. Fetch it with headers(). */
+  fileUrl(path: string): string { return trimBase(this.config().baseUrl) + path; }
+  headers(): Record<string, string> { return { [KEY_HEADER]: this.config().key }; }
   importSchedule(body: ScheduleImportRequest) {
     return this.request<ScheduleImportResponse>('POST', '/schedule/import', body);
   }
