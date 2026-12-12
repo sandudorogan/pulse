@@ -284,13 +284,19 @@ function checkNote(clip: Clip | null): string | null {
   return reasons ? `Automatic check · ${reasons}` : null;
 }
 
-export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, onPlayback }: {
+/** Start this clip at this moment and play it: the master feed reached it. A new id repeats it. */
+export interface Cue extends Seek {
+  clipId: string;
+}
+
+export function ClipMonitor({ clip, author, seek, cue, scrub, sync, covered, sound, onPlayback }: {
   clip: Clip | null;
   /** Who filmed the clip. */
   author: string | null;
   /** True when the clip, not the feed, plays its sound. */
   sound: boolean;
   seek: Seek | null;
+  cue: Cue | null;
   /** The feed was scrubbed to this moment: show it too, if this clip covers it. */
   scrub: Seek | null;
   sync: boolean;
@@ -307,9 +313,12 @@ export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, o
     if (sync && video.current && !video.current.paused) report(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sync]);
+  // The moment asked for last, by a jump or by a cue: where the clip starts once it has loaded.
+  const aim = useRef<number | null>(null);
   const offset = () => {
-    if (!clip || !seek) return 0;
-    const into = (seek.time - clip.recordedAt) / 1000;
+    const time = aim.current ?? seek?.time;
+    if (!clip || time === undefined) return 0;
+    const into = (time - clip.recordedAt) / 1000;
     return into > 0 && into < clip.durationMs / 1000 ? into : 0;
   };
   // Set when the clip is stopped by a jump elsewhere, so the feed keeps playing there.
@@ -336,6 +345,15 @@ export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, o
   }, [scrub?.id]);
   useEffect(() => {
     const player = video.current;
+    if (!player || !clip || !cue || cue.clipId !== clip.id) return;
+    aim.current = cue.time;
+    moveTo(offset());
+    void player.play().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cue?.id, clip?.id]);
+  useEffect(() => {
+    const player = video.current;
+    aim.current = seek?.time ?? null;
     if (!player) return;
     const into = clip && seek ? seek.time - clip.recordedAt : 0;
     if (clip && !player.paused && (into < 0 || into > clip.durationMs)) {

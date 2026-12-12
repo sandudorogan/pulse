@@ -7,7 +7,7 @@ import { panelSocket, request } from '../api';
 import { clock, control, heading, Shell, useAccessKey, useServerNow } from '../ui';
 import { AddStageVideo, addSampleStageVideo } from './AddStageVideo';
 import { ClipGrid, type Moment } from './ClipGrid';
-import { ClipMonitor, MasterMonitor, SyncToggle, type Follow, type Seek } from './Monitors';
+import { ClipMonitor, MasterMonitor, SyncToggle, type Cue, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
 import { clipStage, feedPosition, footageStretch, hourMinute, nightOf, scaled, windowOf, within, type Range } from './time';
 
@@ -25,6 +25,8 @@ const PICKS_KEY = 'pulse-selected-clips';
 const DISCARDS_KEY = 'pulse-discarded-clips';
 const BIN_KEY = 'pulse-bin';
 const SOUND_KEY = 'pulse-sound';
+// Two master ticks further apart than this are a jump, not playback: no clip starts on the way.
+const PLAYBACK_STEP_MS = 6_000;
 /** /editor?trigger=<id> opens on that trigger's clips; the master panel links here. */
 const PROMPT_PARAM = 'trigger';
 const linkedPrompt = () => new URLSearchParams(location.search).get(PROMPT_PARAM) ?? '';
@@ -75,6 +77,9 @@ export function Editor() {
   const [sync, setSync] = useState(true);
   const [follow, setFollow] = useState<Follow | null>(null);
   const [scrub, setScrub] = useState<Seek | null>(null);
+  const [cue, setCue] = useState<Cue | null>(null);
+  // The feed's moment at its last tick while playing, to see which clips it has just reached.
+  const lastTick = useRef<number | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [help, setHelp] = useState(false);
@@ -272,7 +277,23 @@ export function Editor() {
     setChecked(new Set());
   }
 
+  /** The master feed played on to this moment. A selected clip that starts on the way opens and plays. */
+  function masterTime(time: number) {
+    setPlayhead(time);
+    const before = lastTick.current;
+    lastTick.current = time;
+    if (before === null || time <= before || time - before > PLAYBACK_STEP_MS) return;
+    const reached = scoped.filter((c) => picks.has(c.id) && c.id !== focused && c.recordedAt > before && c.recordedAt <= time);
+    const next = reached.at(-1);
+    if (!next) return;
+    setFollow(null);
+    setFocused(next.id);
+    setCue((c) => ({ clipId: next.id, time, id: (c?.id ?? 0) + 1 }));
+  }
+
   function jump(time: number) {
+    lastTick.current = null;
+    setCue(null);
     setFollow(null);
     setPlayhead(time);
     setSeek((s) => ({ time, id: (s?.id ?? 0) + 1 }));
@@ -463,7 +484,7 @@ export function Editor() {
             seek={seek}
             follow={sync && focusedClip ? follow : null}
             now={now}
-            onTime={setPlayhead}
+            onTime={masterTime}
             onLive={() => {
               setSeek(null);
               setFollow(null);
@@ -472,6 +493,8 @@ export function Editor() {
             sound={sound === 'master'}
             actions={<AddStageVideo accessKey={key} clips={nightClips} segments={segments} onError={setError} />}
             onScrub={(time) => {
+              lastTick.current = null;
+              setCue(null);
               setPlayhead(time);
               setScrub((s) => ({ time, id: (s?.id ?? 0) + 1 }));
               // The feed left the open clip's moment: close the clip, as with Sync it no longer matches.
@@ -484,6 +507,7 @@ export function Editor() {
             clip={focusedClip}
             author={focusedClip ? author(focusedClip) : null}
             seek={seek}
+            cue={cue}
             scrub={sync ? scrub : null}
             sync={sync}
             covered={!focusedClip || feedPosition(segments, follow?.time ?? focusedClip.recordedAt) !== null}
