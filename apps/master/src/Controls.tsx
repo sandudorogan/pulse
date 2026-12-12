@@ -4,16 +4,16 @@ import { colors as c, gap, inputHeight, radius, styles as s } from './lib/theme'
 
 type ButtonProps = { title: string; onPress: () => void; disabled?: boolean };
 
-export function PrimaryButton({ title, disabled, onPress }: ButtonProps) {
+export function PrimaryButton({ title, disabled, onPress, floating }: ButtonProps & { floating?: boolean }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-    style={[s.button, styles.primary, disabled && styles.disabled]}>
-    <Text style={[s.buttonText, styles.active]}>{title} →</Text>
+    style={({ pressed }) => [floating ? s.action : s.button, styles.primary, disabled ? styles.disabled : pressed && styles.pressed]}>
+    <Text style={[s.buttonText, styles.active]}>{title}</Text>
   </Pressable>;
 }
 
 export function SecondaryButton({ title, onPress, disabled }: ButtonProps) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-    style={[s.button, styles.secondary, disabled && styles.disabled]}>
+    style={({ pressed }) => [s.button, styles.secondary, disabled ? styles.disabled : pressed && styles.pressed]}>
     <Text style={s.buttonText}>{title}</Text>
   </Pressable>;
 }
@@ -51,10 +51,11 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: c.pink },
   active: { color: c.onPink },
   secondary: { borderWidth: 1, borderColor: c.text },
+  pressed: { opacity: 0.8 },
   disabled: { opacity: 0.5 },
   input: { height: inputHeight, paddingHorizontal: gap, borderRadius: radius,
-    borderWidth: 1, borderColor: c.line, backgroundColor: c.surface },
-  tabs: { flexDirection: 'row', borderRadius: radius, backgroundColor: c.surface2 },
-  tab: { flex: 1, height: inputHeight, borderRadius: radius, alignItems: 'center', justifyContent: 'center' },
+    borderWidth: 1, borderColor: c.line, backgroundColor: c.surface2 },
+  tabs: { flexDirection: 'row', borderRadius: 99, backgroundColor: c.surface, padding: 4 },
+  tab: { flex: 1, height: inputHeight, borderRadius: 99, alignItems: 'center', justifyContent: 'center' },
   badge: { color: c.bg, borderRadius: 99, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4 },
 });

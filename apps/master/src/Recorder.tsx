@@ -64,27 +64,31 @@ export function Recorder({ offset, queue, recording, lock }: {
   }
 
   const linkColor = link === 'Mac · retrying' ? colors.gold : link === 'Mac · ready' ? colors.muted : colors.success;
-  return <View style={{ flex: 1, justifyContent: 'space-between' }}>
+  return <View style={s.camera}>
     <CameraView style={StyleSheet.absoluteFill} ref={camera} mode="video" facing="back"
       videoQuality={VIDEO.quality} videoBitrate={VIDEO.bitrate}
       onCameraReady={() => setReady(true)} onMountError={() => fail('Camera unavailable. Reopen Recorder.')} />
-    <View style={[s.row, s.bar]}>
-      <Text style={[s.title, s.numbers]}>{new Date(toServerTime(now, offset)).toTimeString().slice(0, 8)}</Text>
-      {recording && <View style={s.row}>
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.danger }} />
-        <Text style={[s.overline, { color: colors.danger }]}>REC</Text>
-      </View>}
-      <Text style={[s.label, { color: linkColor }]}>{link}</Text>
+    <View style={s.row}>
+      <View style={[s.row, s.bar]}>
+        {recording && <>
+          <View style={[s.dot, { backgroundColor: colors.danger }]} />
+          <Text style={[s.overline, { color: colors.danger }]}>REC</Text>
+        </>}
+        <Text style={[s.title, s.numbers]}>{new Date(toServerTime(now, offset)).toTimeString().slice(0, 8)}</Text>
+      </View>
+      <View style={s.bar}><Text style={[s.label, { color: linkColor }]}>{link}</Text></View>
     </View>
-    {!!error && <Text style={[s.error, s.bar]}>{error}</Text>}
-    <View style={[s.row, s.bar]}>
-      <Text style={[s.body, s.numbers]}>{sent} / {recorded} sent</Text>
-      <Text style={s.body}>{battery < 0 ? 'Battery unknown' : `${Math.round(battery * 100)}% battery`}</Text>
-      <Text style={s.body}>{(Paths.availableDiskSpace / 1e9).toFixed(1)} GB free</Text>
+    {!!error && <View style={[s.bar, { alignSelf: 'center' }]}><Text style={s.error}>{error}</Text></View>}
+    <View style={s.row}>
+      <View style={[s.row, s.bar, { flexShrink: 1, flexWrap: 'wrap' }]}>
+        <Text style={[s.body, s.numbers]}>{sent} / {recorded} sent</Text>
+        <Text style={s.body}>{battery < 0 ? 'Battery unknown' : `${Math.round(battery * 100)}% battery`}</Text>
+        <Text style={s.body}>{(Paths.availableDiskSpace / 1e9).toFixed(1)} GB free</Text>
+      </View>
       {recording ? <Pressable accessibilityRole="button" onLongPress={stop} delayLongPress={900}
-        style={[s.button, { borderWidth: 1, borderColor: colors.danger }]}>
+        style={[s.action, { backgroundColor: colors.scrim, borderColor: colors.danger }]}>
         <Text style={[s.buttonText, { color: colors.danger }]}>Hold to stop</Text>
-      </Pressable> : <PrimaryButton title="Record" disabled={!ready} onPress={start} />}
+      </Pressable> : <PrimaryButton floating title="Record" disabled={!ready} onPress={start} />}
     </View>
   </View>;
 }

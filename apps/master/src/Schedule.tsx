@@ -3,11 +3,11 @@ import { ProgramScan } from './ProgramScan';
 import { CameraView } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { request, type Settings } from './lib/api';
 import { readProgram, validSlot } from './lib/program';
 import { Badge, Field, PrimaryButton, SecondaryButton } from './Controls';
-import { colors, styles as s } from './lib/theme';
+import { colors, gap, styles as s } from './lib/theme';
 
 async function photograph(camera: CameraView) {
   const { uri, width, height } = await camera.takePictureAsync();
@@ -75,44 +75,63 @@ export function Schedule({ settings }: { settings: Settings }) {
     report(undefined);
   }} />;
 
-  if (!slots.length && !photo) return <View style={s.panel}>
-    <Text style={[s.body, { color: colors.muted }]}>Fit the program in the frame.</Text>
-    <View style={s.panel}>
-      <CameraView ref={camera} style={s.panel} mode="picture" facing="back"
-        onCameraReady={() => setReady(true)} onMountError={() => fail('Camera unavailable. Reopen Schedule.')} />
-      <View pointerEvents="none" style={s.guide} />
+  if (!slots.length && !photo) return <View style={s.camera}>
+    <CameraView ref={camera} style={StyleSheet.absoluteFill} mode="picture" facing="back"
+      onCameraReady={() => setReady(true)} onMountError={() => fail('Camera unavailable. Reopen Schedule.')} />
+    <View style={[s.bar, { alignSelf: 'center' }]}>
+      <Text style={error ? s.error : s.body}>{error || 'Fit the program in the frame.'}</Text>
     </View>
-    {!!error && <Text style={s.error}>{error}</Text>}
-    <PrimaryButton title={busy ? 'Capturing…' : 'Capture'} disabled={!ready || busy} onPress={scan} />
+    <View pointerEvents="none" style={s.guide} />
+    <PrimaryButton floating title={busy ? 'Capturing…' : 'Capture'} disabled={!ready || busy} onPress={scan} />
   </View>;
 
-  const stages = new Set(slots.map(slot => slot.stage));
+  const stages = new Map<string, number[]>();
+  slots.forEach(({ stage }, index) => {
+    const indices = stages.get(stage);
+    if (indices) indices.push(index);
+    else stages.set(stage, [index]);
+  });
   return <View style={s.panel}>
     {!!error && <Text style={s.error}>{error}</Text>}
     {result && <Text style={s.title}>{result.stored} stored · {result.rejected.length} rejected</Text>}
-    <ScrollView contentContainerStyle={s.list}>
+    <ScrollView contentContainerStyle={[s.list, { paddingBottom: 96 }]}>
       {result?.rejected.map(({ index, reason }) =>
         <Text key={index} style={s.error}>{slots[index]?.artist} · {reason.replace(/!/g, '')} · Tap the row to edit.</Text>)}
-      {!!slots.length && <Text style={s.caption}>{settings.night} · Tap to edit · ? estimated end</Text>}
-      {[...stages].map(stage => <View key={stage} style={s.list}>
-        <Text style={s.subtitle}>{stage}</Text>
-        {slots.map((slot, index) => slot.stage === stage &&
-          <Pressable key={index} accessibilityRole="button" style={[s.row, s.card]} onPress={() => edit(index)}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={s.subtitle}>{slot.artist}</Text>
-              <Text style={[s.body, s.numbers]}>
-                {dateLabel(settings.night, slot.startDay)} · {slot.startsAt}
-                {!!slot.endsAt && ` – ${slot.endDay !== slot.startDay ? dateLabel(settings.night, slot.endDay) + ' · ' : ''}${slot.endsAt}`}
-              </Text>
-            </View>
-            {slot.endGuessed && <Badge text="?" color={colors.gold} />}
-          </Pressable>)}
+      {!!slots.length && <Text style={s.label}>Tap an event to edit it. “?” marks an estimated end time.</Text>}
+      {[...stages].map(([stage, indices]) => <View key={stage}>
+        <Text style={[s.subtitle, { marginBottom: gap }]}>{stage}</Text>
+        {indices.map((index, position) => {
+          const slot = slots[index];
+          const overnight = slot.endDay !== slot.startDay;
+          return <View key={index}>
+            {position > 0 && <View style={styles.line} />}
+            <Pressable accessibilityRole="button" onPress={() => edit(index)}
+              style={({ pressed }) => [s.card, pressed && { borderColor: colors.pink }]}>
+              <View style={styles.meta}>
+                <View style={[s.row, s.bar, styles.stamp]}>
+                  <View style={[styles.dot, { backgroundColor: slot.endsAt ? colors.text : colors.pink }]} />
+                  <Text style={[s.caption, s.numbers, { color: colors.text }]}>
+                    {slot.startsAt}{!!slot.endsAt && `–${slot.endsAt}`}
+                  </Text>
+                </View>
+                {slot.endGuessed && <Badge text="?" color={colors.gold} />}
+                <Text style={s.label}>
+                  {dateLabel(settings.night, slot.startDay)}
+                  {!!slot.endsAt && overnight && ` – ${dateLabel(settings.night, slot.endDay)}`}
+                </Text>
+              </View>
+              <Text style={s.title}>{slot.artist}</Text>
+            </Pressable>
+          </View>;
+        })}
       </View>)}
     </ScrollView>
-    <View style={s.row}>
-      <View style={s.panel}><SecondaryButton title="Retake" onPress={retake} /></View>
-      <View style={s.panel}>{photo ? <PrimaryButton title="Try again" onPress={scan} /> :
-        <PrimaryButton title="Send to Mac" disabled={!!result} onPress={send} />}</View>
+    <View pointerEvents="box-none" style={[s.row, styles.actions]}>
+      <Pressable accessibilityRole="button" onPress={retake} style={[s.action, styles.retake]}>
+        <Text style={s.buttonText}>Retake</Text>
+      </Pressable>
+      {photo ? <PrimaryButton floating title="Try again" onPress={scan} /> :
+        <PrimaryButton floating title="Send to Mac" disabled={!!result} onPress={send} />}
     </View>
   </View>;
 }
@@ -141,3 +160,12 @@ function Editor({ night, slot, save, cancel }: { night: string; slot: Slot; save
     <SecondaryButton title="Cancel" onPress={cancel} />
   </ScrollView>;
 }
+
+const styles = StyleSheet.create({
+  actions: { position: 'absolute', bottom: gap, left: 0, right: 0 },
+  retake: { backgroundColor: colors.scrim, borderColor: colors.text, borderWidth: 1 },
+  line: { marginLeft: 25, height: 24, width: 3, backgroundColor: colors.pink },
+  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  stamp: { paddingHorizontal: 8, paddingVertical: 4 },
+  dot: { width: 12, height: 12, borderRadius: 6 },
+});

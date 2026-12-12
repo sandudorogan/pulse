@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import type { Settings } from './lib/api';
-import { Field, PrimaryButton, SecondaryButton } from './Controls';
+import { Field, PrimaryButton } from './Controls';
 import { styles as s } from './lib/theme';
 
 const labels = {
@@ -15,7 +15,7 @@ const labels = {
 export function SettingsForm({ initial, save, cancel }: {
   initial?: Settings;
   save: (settings: Settings) => void;
-  cancel: () => void;
+  cancel?: () => void;
 }) {
   const today = new Date();
   const [values, set] = useState(initial ?? {
@@ -28,7 +28,12 @@ export function SettingsForm({ initial, save, cancel }: {
     new Date(night).toISOString().startsWith(night);
 
   return <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
-    <Text style={s.title}>Settings</Text>
+    <View style={s.row}>
+      <Text style={s.title}>Settings</Text>
+      {cancel && <Pressable accessibilityRole="button" accessibilityLabel="Close settings" hitSlop={12} onPress={cancel}>
+        <Text style={s.title}>✕</Text>
+      </Pressable>}
+    </View>
     {(Object.keys(labels) as (keyof Settings)[]).map(field =>
       <Field key={field} label={labels[field]} value={values[field]}
         autoCorrect={false} autoCapitalize="none" secureTextEntry={field === 'key' || field === 'token'}
@@ -37,6 +42,5 @@ export function SettingsForm({ initial, save, cancel }: {
     <PrimaryButton title="Save and sync" disabled={!valid} onPress={() =>
       save({ server: server.trim().replace(/\/+$/, ''), key: key.trim(), name: name.trim(), night, token: token.trim() })
     } />
-    {initial && <SecondaryButton title="Cancel" onPress={cancel} />}
   </ScrollView>;
 }
