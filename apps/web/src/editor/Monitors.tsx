@@ -11,6 +11,15 @@ export interface Seek {
   id: number;
 }
 
+/** Where the clip being played is, so the master feed can show the same moment. */
+export interface Follow {
+  time: number;
+  playing: boolean;
+}
+
+// Closer than this the feed is left alone: seeking on every tick would stutter.
+const DRIFT_SECONDS = 0.3;
+
 function Screen({ title, badge, note, children }: { title: string; badge?: ReactNode; note?: ReactNode; children: ReactNode }) {
   return (
     <figure className="min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
@@ -27,6 +36,7 @@ function Screen({ title, badge, note, children }: { title: string; badge?: React
 export function MasterMonitor(props: {
   segments: Segment[];
   seek: Seek | null;
+  follow: Follow | null;
   now: number;
   onTime: (time: number) => void;
 }) {
@@ -57,6 +67,20 @@ export function MasterMonitor(props: {
     // Only a new request seeks: later segments must not pull the player back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.seek?.id]);
+
+  useEffect(() => {
+    const feed = video.current;
+    if (!feed || !props.follow) return;
+    // A paused clip only stops the feed; where it stands is left as it is.
+    if (!props.follow.playing) return feed.pause();
+    const at = playlistPosition(props.segments, props.follow.time);
+    // No footage for that moment: hold still rather than show another one.
+    if (at === null) return feed.pause();
+    if (Math.abs(feed.currentTime - at) > DRIFT_SECONDS) feed.currentTime = at;
+    if (feed.paused) void feed.play().catch(() => {});
+    // Segments arriving must not move the feed, only the clip does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.follow]);
 
   const last = props.segments.at(-1);
   const receiving = last !== undefined && props.now - (last.startedAt + last.durationMs) < 30_000;
@@ -108,23 +132,61 @@ function checkNote(clip: Clip | null): string | null {
   return reasons ? `Automatic check · ${reasons}` : null;
 }
 
-export function ClipMonitor({ clip, seek }: { clip: Clip | null; seek: Seek | null }) {
+export function ClipMonitor({ clip, seek, sync, covered, onSync, onPlayback }: {
+  clip: Clip | null;
+  seek: Seek | null;
+  sync: boolean;
+  /** False when the camera has nothing for the moment this clip was filmed. */
+  covered: boolean;
+  onSync: (on: boolean) => void;
+  onPlayback: (follow: Follow) => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
+  const report = (playing: boolean) => {
+    if (clip && video.current) onPlayback({ time: clip.recordedAt + video.current.currentTime * 1000, playing });
+  };
+  // Turning sync on while a clip plays lines the feed up at once.
+  useEffect(() => {
+    if (sync && video.current && !video.current.paused) report(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sync]);
   const offset = () => {
     if (!clip || !seek) return 0;
     const into = (seek.time - clip.recordedAt) / 1000;
     return into > 0 && into < clip.durationMs / 1000 ? into : 0;
   };
+  // Set when the clip is stopped by a jump elsewhere, so the feed keeps playing there.
+  const quietPause = useRef(false);
   useEffect(() => {
-    if (video.current) video.current.currentTime = offset();
+    const player = video.current;
+    if (!player) return;
+    const into = clip && seek ? seek.time - clip.recordedAt : 0;
+    if (clip && !player.paused && (into < 0 || into > clip.durationMs)) {
+      quietPause.current = true;
+      player.pause();
+    }
+    player.currentTime = offset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seek?.id]);
 
   return (
     <Screen
       title="Clip"
-      note={checkNote(clip)}
-      badge={clip && <span className="normal-case tracking-normal">{clock(clip.recordedAt)}{clip.late ? ' · late' : ''}</span>}
+      note={[checkNote(clip), clip && sync && !covered ? 'No camera footage for this moment' : null].filter(Boolean).join(' · ')}
+      badge={
+        <span className="flex items-center gap-3">
+          {clip && <span className="normal-case tracking-normal">{clock(clip.recordedAt)}{clip.late ? ' · late' : ''}</span>}
+          <button
+            type="button"
+            aria-pressed={sync}
+            title="Play the master feed along with the clip"
+            className={`rounded-full border px-3 py-0.5 uppercase ${sync ? 'border-accent bg-accent text-base' : 'border-line'}`}
+            onClick={() => onSync(!sync)}
+          >
+            Sync
+          </button>
+        </span>
+      }
     >
       {clip ? (
         <video
@@ -134,6 +196,13 @@ export function ClipMonitor({ clip, seek }: { clip: Clip | null; seek: Seek | nu
           src={clip.fileUrl}
           controls
           playsInline
+          onPlay={() => report(true)}
+          onPause={() => {
+            if (quietPause.current) quietPause.current = false;
+            else report(false);
+          }}
+          onSeeked={(e) => !e.currentTarget.paused && report(true)}
+          onTimeUpdate={(e) => !e.currentTarget.paused && report(true)}
           onLoadedMetadata={(e) => {
             e.currentTarget.currentTime = offset();
           }}

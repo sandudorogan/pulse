@@ -6,9 +6,9 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { panelSocket, request } from '../api';
 import { clock, control, heading, Shell, useAccessKey, useServerNow } from '../ui';
 import { ClipGrid } from './ClipGrid';
-import { ClipMonitor, MasterMonitor, type Seek } from './Monitors';
+import { ClipMonitor, MasterMonitor, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
-import { hourMinute, nightOf, windowOf, type Range } from './time';
+import { hourMinute, nightOf, playlistPosition, windowOf, type Range } from './time';
 
 type Sort = 'time' | 'brightness' | 'duration';
 
@@ -41,6 +41,8 @@ export function Editor() {
   const [selection, setSelection] = useState<Range | null>(null);
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [seek, setSeek] = useState<Seek | null>(null);
+  const [sync, setSync] = useState(true);
+  const [follow, setFollow] = useState<Follow | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
 
@@ -215,8 +217,15 @@ export function Editor() {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <MasterMonitor segments={segments} seek={seek} now={now} onTime={setPlayhead} />
-          <ClipMonitor clip={focusedClip} seek={seek} />
+          <MasterMonitor segments={segments} seek={seek} follow={sync ? follow : null} now={now} onTime={setPlayhead} />
+          <ClipMonitor
+            clip={focusedClip}
+            seek={seek}
+            sync={sync}
+            covered={!focusedClip || playlistPosition(segments, focusedClip.recordedAt) !== null}
+            onSync={setSync}
+            onPlayback={setFollow}
+          />
         </div>
 
         {view ? (
