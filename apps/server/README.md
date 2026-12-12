@@ -38,6 +38,16 @@ docker compose -f apps/server/compose.yaml logs -f server
 
 Put the Firebase service-account JSON outside git (a name containing `service-account` is ignored by `.gitignore`) and set `FCM_SERVICE_ACCOUNT` in `.env` to its path, from the repo root or absolute. The server prints `Android push: on` when it has it.
 
+## Clip check
+
+Every upload is checked, two at a time. A restart picks up the unfinished ones.
+
+1. No picture, or shorter than 2 s: rejected, `too_short`.
+2. More than 80 % black: rejected, `too_dark`.
+3. With `ANTHROPIC_API_KEY` in `.env`, three frames of the clip go to Claude (`claude-opus-5-5`), which answers kept or rejected with reasons. Frames of real people leave the server here, and each clip costs roughly a few cents at most.
+
+Without the key, clips that pass steps 1 and 2 are marked `review` for a person to decide. So are clips the model declines or fails on three times. An editor's Keep or Reject is never overwritten.
+
 ## Cloudflare quick tunnel
 
 Phones reach the server through a quick tunnel. It needs no account.

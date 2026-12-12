@@ -11,7 +11,7 @@ export interface Seek {
   id: number;
 }
 
-function Screen({ title, badge, children }: { title: string; badge?: ReactNode; children: ReactNode }) {
+function Screen({ title, badge, note, children }: { title: string; badge?: ReactNode; note?: ReactNode; children: ReactNode }) {
   return (
     <figure className="min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
       <figcaption className="flex items-center justify-between gap-3 px-3 py-2 text-xs font-semibold uppercase tracking-widest text-muted">
@@ -19,6 +19,7 @@ function Screen({ title, badge, children }: { title: string; badge?: ReactNode; 
         {badge}
       </figcaption>
       <div className="grid aspect-video place-items-center bg-black">{children}</div>
+      {note && <p className="px-3 py-2 text-sm text-muted">{note}</p>}
     </figure>
   );
 }
@@ -97,6 +98,16 @@ export function MasterMonitor(props: {
   );
 }
 
+/** What the automatic check found. Only the model's words are labelled as AI. */
+function checkNote(clip: Clip | null): string | null {
+  if (!clip) return null;
+  const reasons = clip.rejectReasons.map((r) => r.replace('_', ' ')).join(', ');
+  if (clip.description !== null) {
+    return ['AI check', reasons, clip.description, clip.tags.join(', ')].filter(Boolean).join(' · ');
+  }
+  return reasons ? `Automatic check · ${reasons}` : null;
+}
+
 export function ClipMonitor({ clip, seek }: { clip: Clip | null; seek: Seek | null }) {
   const video = useRef<HTMLVideoElement>(null);
   const offset = () => {
@@ -112,6 +123,7 @@ export function ClipMonitor({ clip, seek }: { clip: Clip | null; seek: Seek | nu
   return (
     <Screen
       title="Clip"
+      note={checkNote(clip)}
       badge={clip && <span className="normal-case tracking-normal">{clock(clip.recordedAt)}{clip.late ? ' · late' : ''}</span>}
     >
       {clip ? (

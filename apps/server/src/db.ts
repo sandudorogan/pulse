@@ -2,7 +2,7 @@
 import { Database } from 'bun:sqlite';
 import type {
   AckRequest, Clip, ClipListQuery, ClipStatus, Delivery, Device, DevicePatchRequest,
-  DeviceUpsertRequest, Prompt, PromptMessage, ScheduleSlot, Segment,
+  DeviceUpsertRequest, Prompt, PromptMessage, RejectReason, ScheduleSlot, Segment,
 } from '@pulse/shared';
 
 interface DeviceRow {
@@ -34,6 +34,18 @@ interface SlotRow {
   end_guessed: number; source: ScheduleSlot['source'];
 }
 
+export interface Job {
+  id: string;
+  clipId: string;
+  /** Counts the run that is about to start. */
+  attempts: number;
+}
+export interface ClipCheck {
+  status: ClipStatus;
+  reasons?: RejectReason[];
+  description?: string;
+  tags?: string[];
+}
 export interface NewClip {
   id: string; promptId: string; deviceId: string; recordedAt: number; durationMs: number;
   late: boolean; file: string; thumb: string | null; uploadedAt: number;
@@ -114,6 +126,11 @@ export function openStore(path: string) {
       id TEXT PRIMARY KEY, night TEXT NOT NULL, stage TEXT NOT NULL, artist TEXT NOT NULL,
       starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, end_guessed INTEGER NOT NULL,
       source TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS jobs (
+      id TEXT PRIMARY KEY, type TEXT NOT NULL, ref_id TEXT NOT NULL, state TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0, error TEXT,
+      UNIQUE (type, ref_id)
     );
     -- Names typed on the operator page; they win over what the phone sends.
     CREATE TABLE IF NOT EXISTS operator_names (device_id TEXT PRIMARY KEY, name TEXT NOT NULL);
@@ -263,6 +280,48 @@ export function openStore(path: string) {
       const order = { time: 'recorded_at', brightness: 'brightness DESC', duration: 'duration_ms DESC' }[f.sort ?? 'time'];
       const sql = `SELECT * FROM clips ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${order}, id`;
       return db.query<ClipRow, (string | number)[]>(sql).all(...args).map(toClip);
+    },
+    /** A person's Keep or Reject that came first is left alone. */
+    setClipCheck(id: string, check: ClipCheck): void {
+      const ai = check.description === undefined ? null : JSON.stringify({ description: check.description, tags: check.tags });
+      db.query(`
+        UPDATE clips SET status = ?1, reject_reason = ?2, ai_json = ?3
+        WHERE id = ?4 AND status = 'uploaded'
+      `).run(check.status, check.reasons ? JSON.stringify(check.reasons) : null, ai, id);
+    },
+    setClipBrightness(id: string, brightness: number): void {
+      db.query('UPDATE clips SET brightness = ? WHERE id = ?').run(brightness, id);
+    },
+    addJob(clipId: string): void {
+      db.query("INSERT OR IGNORE INTO jobs (id, type, ref_id, state) VALUES (?, 'clip_check', ?, 'queued')")
+        .run(crypto.randomUUID(), clipId);
+    },
+    /** The oldest waiting clip check, marked as running. */
+    takeJob(): Job | null {
+      const row = db
+        .query<{ id: string; ref_id: string; attempts: number }, []>(`
+          UPDATE jobs SET state = 'running', attempts = attempts + 1
+          WHERE id = (SELECT id FROM jobs WHERE type = 'clip_check' AND state = 'queued' ORDER BY rowid LIMIT 1)
+          RETURNING id, ref_id, attempts
+        `)
+        .get();
+      return row ? { id: row.id, clipId: row.ref_id, attempts: row.attempts } : null;
+    },
+    endJob(id: string, state: 'done' | 'waiting' | 'failed', error: string | null): void {
+      db.query('UPDATE jobs SET state = ?, error = ? WHERE id = ?').run(state, error, id);
+    },
+    queueJob(id: string): void {
+      db.query("UPDATE jobs SET state = 'queued' WHERE id = ?").run(id);
+    },
+    /** After a restart: unfinished jobs run again, and clips without one get one. */
+    resumeJobs(): void {
+      // The interrupted run does not count as an attempt.
+      db.query("UPDATE jobs SET state = 'queued', attempts = attempts - 1 WHERE state = 'running'").run();
+      db.query("UPDATE jobs SET state = 'queued' WHERE state = 'waiting'").run();
+      db.query(`
+        INSERT OR IGNORE INTO jobs (id, type, ref_id, state)
+        SELECT lower(hex(randomblob(16))), 'clip_check', id, 'queued' FROM clips WHERE status = 'uploaded'
+      `).run();
     },
     hasClip(promptId: string, deviceId: string): boolean {
       return db.query('SELECT 1 FROM clips WHERE prompt_id = ? AND device_id = ?').get(promptId, deviceId) !== null;

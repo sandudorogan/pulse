@@ -8,6 +8,7 @@ import { Hono, type Context } from 'hono';
 import { serveStatic, upgradeWebSocket } from 'hono/bun';
 import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
+import type { ClipChecker } from './clipCheck';
 import type { Store, StoredDevice } from './db';
 import type { Dispatcher } from './dispatch';
 import type { Hub, Socket } from './hub';
@@ -53,13 +54,14 @@ export interface AppOptions {
   store: Store;
   hub: Hub;
   dispatcher: Dispatcher;
+  checker: ClipChecker;
   /** Where uploads are stored. */
   dataDir: string;
   /** Built web app to serve, or null for the API alone. */
   webDir: string | null;
 }
 
-export function createApp({ key, store, hub, dispatcher, dataDir, webDir }: AppOptions) {
+export function createApp({ key, store, hub, dispatcher, checker, dataDir, webDir }: AppOptions) {
   const app = new Hono();
 
   const withLive = (d: StoredDevice): Device => ({ ...d, connected: hub.isConnected(d.id) });
@@ -68,7 +70,7 @@ export function createApp({ key, store, hub, dispatcher, dataDir, webDir }: AppO
     if (d) hub.toPanels({ type: 'device', device: withLive(d) });
   };
 
-  const media = createMedia(store, hub, dataDir);
+  const media = createMedia(store, hub, dataDir, checker);
 
   // Video and image tags cannot send headers, so reading also accepts the key as a cookie.
   // Writes still need the header, which another site cannot set.

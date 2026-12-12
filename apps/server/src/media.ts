@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { LATE_AFTER_SECONDS, type ScheduleImportResponse } from '@pulse/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import type { ClipChecker } from './clipCheck';
 import type { Store } from './db';
 import { thumbnail, toTransportStream } from './ffmpeg';
 import type { Hub } from './hub';
@@ -72,7 +73,7 @@ async function save(file: Blob, path: string) {
   await rename(part, path);
 }
 
-export function createMedia(store: Store, hub: Hub, dataDir: string) {
+export function createMedia(store: Store, hub: Hub, dataDir: string, checker: ClipChecker) {
   for (const folder of FOLDERS) mkdirSync(join(dataDir, folder), { recursive: true });
   const api = new Hono();
 
@@ -98,6 +99,7 @@ export function createMedia(store: Store, hub: Hub, dataDir: string) {
     });
     const clip = store.getClip(fields.id)!;
     hub.toPanels({ type: 'clip', clip });
+    checker.add(clip.id);
     return c.json(clip, 201);
   });
 
