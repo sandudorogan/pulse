@@ -29,6 +29,7 @@ const server = startServer({
   port: Number(process.env.PORT) || 8787,
   key,
   dbPath: resolve(dataDir, 'pulse.sqlite'),
+  dataDir,
   webDir: hasWeb ? webDir : null,
 });
 

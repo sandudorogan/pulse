@@ -6,10 +6,12 @@ import {
 } from '@pulse/shared';
 import { Hono, type Context } from 'hono';
 import { serveStatic, upgradeWebSocket } from 'hono/bun';
+import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { Store, StoredDevice } from './db';
 import type { Dispatcher } from './dispatch';
 import type { Hub, Socket } from './hub';
+import { createMedia } from './media';
 
 const deviceBody = z.object({
   id: z.string().min(1).max(100),
@@ -51,11 +53,13 @@ export interface AppOptions {
   store: Store;
   hub: Hub;
   dispatcher: Dispatcher;
+  /** Where uploads are stored. */
+  dataDir: string;
   /** Built web app to serve, or null for the API alone. */
   webDir: string | null;
 }
 
-export function createApp({ key, store, hub, dispatcher, webDir }: AppOptions) {
+export function createApp({ key, store, hub, dispatcher, dataDir, webDir }: AppOptions) {
   const app = new Hono();
 
   const withLive = (d: StoredDevice): Device => ({ ...d, connected: hub.isConnected(d.id) });
@@ -64,11 +68,24 @@ export function createApp({ key, store, hub, dispatcher, webDir }: AppOptions) {
     if (d) hub.toPanels({ type: 'device', device: withLive(d) });
   };
 
+  const media = createMedia(store, hub, dataDir);
+
+  // Video and image tags cannot send headers, so reading also accepts the key as a cookie.
+  // Writes still need the header, which another site cannot set.
+  const allowed = (c: Context) =>
+    c.req.header(KEY_HEADER) === key || (c.req.method === 'GET' && getCookie(c, 'pulse_key') === key);
+
+  app.get('/files/:folder/:name', (c) => {
+    if (!allowed(c)) return c.json({ error: 'bad key' }, 401);
+    return media.serveFile(c.req.param('folder'), c.req.param('name'), c.req.header('range'));
+  });
+
   const api = new Hono();
   api.use(async (c, next) => {
-    if (c.req.header(KEY_HEADER) !== key) return c.json({ error: 'bad key' }, 401);
+    if (!allowed(c)) return c.json({ error: 'bad key' }, 401);
     await next();
   });
+  api.route('/', media.api);
 
   api.get('/time', (c) => c.json({ now: Date.now() } satisfies TimeResponse));
 
@@ -102,14 +119,17 @@ export function createApp({ key, store, hub, dispatcher, webDir }: AppOptions) {
 
   const detail = (prompt: Prompt): PromptDetail => {
     const deliveries = store.listDeliveries(prompt.promptId);
+    const clips = store.listClips({ promptId: prompt.promptId });
     return {
       ...prompt,
       deliveries,
       counts: {
         sent: deliveries.filter((d) => d.sentAt !== null).length,
         receivedBeforeShowAt: deliveries.filter((d) => d.receivedAt !== null && d.receivedAt <= prompt.showAt).length,
-        // Clip counts stay at zero until clip upload exists.
-        late: 0, clips: 0, kept: 0, rejected: 0,
+        late: clips.filter((x) => x.late).length,
+        clips: clips.length,
+        kept: clips.filter((x) => x.status === 'kept').length,
+        rejected: clips.filter((x) => x.status === 'rejected').length,
       },
     };
   };
@@ -141,10 +161,9 @@ export function createApp({ key, store, hub, dispatcher, webDir }: AppOptions) {
   api.get('/prompts/active', (c) => {
     const deviceId = c.req.query('deviceId');
     if (!deviceId) return c.json({ error: 'deviceId is required' }, 400);
-    // "filmed" stays false until clip upload exists.
-    return c.json(
-      { prompt: store.activePrompt(deviceId, Date.now()), filmed: false } satisfies ActivePromptResponse,
-    );
+    const prompt = store.activePrompt(deviceId, Date.now());
+    const filmed = prompt ? store.hasClip(prompt.promptId, deviceId) : false;
+    return c.json({ prompt, filmed } satisfies ActivePromptResponse);
   });
 
   api.get('/prompts/:id', (c) => {

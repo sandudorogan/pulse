@@ -6,7 +6,7 @@ Bun + Hono backend. Owner: the backend + web agent. Spec: docs/tech-spec.md sect
 
 All commands from the repo root.
 
-1. `bun install`
+1. Install `ffmpeg` (`brew install ffmpeg`, or `winget install Gyan.FFmpeg`), then `bun install`.
 2. Copy `.env.example` to `.env` and set `PULSE_KEY` to any long random string. `PORT` defaults to 8787.
 3. `bun run --filter @pulse/web build`
 4. `bun apps/server/src/index.ts`
@@ -46,6 +46,10 @@ Types are in `@pulse/shared`. Every `/api` request carries the header `x-pulse-k
 | `/ws?role=phone&deviceId=…&key=…` | done |
 | `PATCH /api/devices/:id`, `POST /api/prompts/:id/ack` | done |
 | FCM push to Android | done, needs `FCM_SERVICE_ACCOUNT` |
-| `POST /api/clips` and clip list | next |
+| `POST /api/clips`, `GET /api/clips`, `PATCH /api/clips/:id` | done, no automatic clip check yet |
+| `POST /api/segments`, `GET /api/segments`, `GET /api/master/live.m3u8` | done, master devices only |
+| `POST /api/schedule/import`, `GET /api/schedule` | done |
+
+Uploaded files are served under `/files/`. Reading them needs the header or a `pulse_key` cookie.
 
 On the WebSocket the server sends `ping` every 15 s. Answer each with `{"type":"pong"}`: a phone that sends nothing for 35 s is dropped.

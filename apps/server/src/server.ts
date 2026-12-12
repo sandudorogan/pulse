@@ -10,6 +10,7 @@ export interface ServerOptions {
   port: number;
   key: string;
   dbPath: string;
+  dataDir: string;
   webDir: string | null;
   /** Android push, or null for WebSocket delivery only. */
   push?: PushSender | null;
@@ -20,11 +21,11 @@ export interface RunningServer {
   stop(): Promise<void>;
 }
 
-export function startServer({ port, key, dbPath, webDir, push = null }: ServerOptions): RunningServer {
+export function startServer({ port, key, dbPath, dataDir, webDir, push = null }: ServerOptions): RunningServer {
   const store = openStore(dbPath);
   const hub = createHub();
   const dispatcher = createDispatcher(store, hub, push);
-  const app = createApp({ key, store, hub, dispatcher, webDir });
+  const app = createApp({ key, store, hub, dispatcher, dataDir, webDir });
   const server = Bun.serve({ port, fetch: app.fetch, websocket });
   const pinger = setInterval(() => hub.ping(), PING_EVERY_MS);
 

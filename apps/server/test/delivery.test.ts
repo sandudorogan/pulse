@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import type { ActivePromptResponse, Device, PromptDetail, ServerToPanel } from '@pulse/shared';
 import { createFcmSender, type PushSender } from '../src/fcm';
 import { startServer, type RunningServer } from '../src/server';
 
 const KEY = 'test-key';
+const scratch = mkdtempSync(join(tmpdir(), 'pulse-'));
 let server: RunningServer;
 let pushes: { token: string; data: Record<string, string>; ttl: number }[];
 let pushAnswer: string;
@@ -16,7 +20,7 @@ beforeEach(() => {
     pushes.push({ token, data: { ...data }, ttl });
     return pushAnswer;
   };
-  server = startServer({ port: 0, key: KEY, dbPath: ':memory:', webDir: null, push });
+  server = startServer({ port: 0, key: KEY, dbPath: ':memory:', dataDir: scratch, webDir: null, push });
 });
 afterEach(() => server.stop());
 

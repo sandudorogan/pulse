@@ -1,0 +1,163 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type {
+  ActivePromptResponse, Clip, PromptDetail, ScheduleImportResponse, ScheduleSlot, Segment,
+} from '@pulse/shared';
+import { startServer, type RunningServer } from '../src/server';
+
+const KEY = 'test-key';
+const dir = mkdtempSync(join(tmpdir(), 'pulse-media-'));
+let server: RunningServer;
+let video: Blob;
+let prompt: PromptDetail;
+
+const url = (path: string) => `http://localhost:${server.port}${path}`;
+const headers = { 'x-pulse-key': KEY };
+const get = async <T>(path: string) => (await (await fetch(url(`/api${path}`), { headers })).json()) as T;
+async function send(path: string, body: unknown, method = 'POST') {
+  return fetch(url(`/api${path}`), {
+    method,
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+function upload(path: string, fields: Record<string, string | number>, file: Blob = video) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, String(v));
+  form.append('file', file, 'take.mov');
+  return fetch(url(`/api${path}`), { method: 'POST', headers, body: form });
+}
+
+beforeAll(async () => {
+  const path = join(dir, 'source.mov');
+  const made = Bun.spawnSync([
+    'ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=2',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path,
+  ]);
+  if (made.exitCode !== 0) throw new Error('ffmpeg is needed for these tests');
+  video = new Blob([await Bun.file(path).arrayBuffer()]);
+  server = startServer({ port: 0, key: KEY, dbPath: ':memory:', dataDir: join(dir, 'data'), webDir: null });
+  await send('/devices', { id: 'a', platform: 'android', role: 'attendee', name: 'a', clockOffsetMs: 0 });
+  await send('/devices/a/join', {});
+  await send('/devices', { id: 'm', platform: 'ios', role: 'master', name: 'm', clockOffsetMs: 0 });
+  prompt = (await (await send('/prompts', { kind: 'key', label: 'Main' })).json()) as PromptDetail;
+});
+afterAll(async () => {
+  await server.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const clip = (over: Record<string, string | number> = {}) => ({
+  id: 'clip-1', promptId: prompt.promptId, deviceId: 'a', recordedAt: prompt.showAt + 2000, durationMs: 2000, ...over,
+});
+
+describe('clips', () => {
+  test('stores an upload once, with a thumbnail, and marks the phone as filmed', async () => {
+    const first = await upload('/clips', clip());
+    expect(first.status).toBe(201);
+    const stored = (await first.json()) as Clip;
+    expect(stored).toMatchObject({ id: 'clip-1', status: 'uploaded', late: false, thumbUrl: '/files/thumbs/clip-1.jpg' });
+    expect((await upload('/clips', clip())).status).toBe(200);
+    expect(await get<Clip[]>('/clips')).toHaveLength(1);
+    expect((await get<ActivePromptResponse>('/prompts/active?deviceId=a')).filmed).toBe(true);
+    expect((await get<PromptDetail>(`/prompts/${prompt.promptId}`)).counts.clips).toBe(1);
+  });
+
+  test('marks a late clip, filters, and lets the editor keep or reject', async () => {
+    await upload('/clips', clip({ id: 'clip-2', recordedAt: prompt.showAt + 11_000 }));
+    expect((await get<Clip[]>('/clips?late=true')).map((c) => c.id)).toEqual(['clip-2']);
+    expect((await send('/clips/clip-2', { status: 'rejected' }, 'PATCH')).status).toBe(200);
+    expect((await get<Clip[]>('/clips?status=rejected')).map((c) => c.id)).toEqual(['clip-2']);
+    expect((await get<Clip[]>(`/clips?from=${prompt.showAt}&to=${prompt.showAt + 5000}`)).map((c) => c.id)).toEqual(['clip-1']);
+    expect((await get<PromptDetail>(`/prompts/${prompt.promptId}`)).counts).toMatchObject({ late: 1, rejected: 1 });
+  });
+
+  test('refuses an id that is a path, an unknown prompt and an empty file', async () => {
+    expect((await upload('/clips', clip({ id: '../../pulse' }))).status).toBe(400);
+    expect((await upload('/clips', clip({ id: 'x', promptId: 'nope' }))).status).toBe(404);
+    expect((await upload('/clips', clip({ id: 'x' }), new Blob([]))).status).toBe(400);
+  });
+
+  test('serves the file only with the key, in ranges when asked', async () => {
+    const path = '/files/clips/clip-1.mp4';
+    expect((await fetch(url(path))).status).toBe(401);
+    expect((await fetch(url(path), { headers: { cookie: `pulse_key=${KEY}` } })).status).toBe(200);
+    const part = await fetch(url(path), { headers: { ...headers, range: 'bytes=0-9' } });
+    expect(part.status).toBe(206);
+    expect((await part.arrayBuffer()).byteLength).toBe(10);
+    expect((await fetch(url('/files/raw/anything.mp4'), { headers })).status).toBe(404);
+    expect((await fetch(url('/files/clips/..%2F..%2Fsource.mov'), { headers })).status).toBe(404);
+  });
+
+  test('a cookie alone cannot change anything', async () => {
+    const res = await fetch(url('/api/clips/clip-1'), {
+      method: 'PATCH',
+      headers: { cookie: `pulse_key=${KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'rejected' }),
+    });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('master feed', () => {
+  const segment = (seq: number, deviceId = 'm') => ({
+    deviceId, seq, startedAt: Date.UTC(2026, 11, 12, 20, 0, seq * 6), durationMs: 2000,
+  });
+
+  test('remuxes segments and lists them in a playlist by start time', async () => {
+    expect((await upload('/segments', segment(2))).status).toBe(201);
+    expect((await upload('/segments', segment(1))).status).toBe(201);
+    expect((await upload('/segments', segment(1))).status).toBe(200);
+    const list = await get<Segment[]>('/segments');
+    expect(list.map((s) => s.seq)).toEqual([1, 2]);
+
+    const playlist = await (await fetch(url('/api/master/live.m3u8'), { headers })).text();
+    expect(playlist).toContain('#EXT-X-PROGRAM-DATE-TIME:2026-12-12T20:00:06.000Z');
+    expect(playlist.indexOf(list[0]!.fileUrl)).toBeLessThan(playlist.indexOf(list[1]!.fileUrl));
+    const ts = new Uint8Array(await (await fetch(url(list[0]!.fileUrl), { headers })).arrayBuffer());
+    expect(ts[0]).toBe(0x47); // MPEG-TS sync byte
+  });
+
+  test('accepts only a master phone and a readable video', async () => {
+    expect((await upload('/segments', segment(3, 'a'))).status).toBe(403);
+    expect((await upload('/segments', segment(4), new Blob(['not a video']))).status).toBe(422);
+    expect(await get<Segment[]>('/segments')).toHaveLength(2);
+  });
+});
+
+describe('schedule import', () => {
+  const slot = (artist: string, startsAt: string, endsAt: string) =>
+    ({ stage: 'Main Stage', artist, startsAt, endsAt, endGuessed: false });
+  const importNight = async (slots: unknown[]) =>
+    (await (await send('/schedule/import', { night: '2026-12-12', slots })).json()) as ScheduleImportResponse;
+
+  test('turns Bucharest clock times into server time, past midnight included', async () => {
+    const answer = await importNight([
+      slot('Headliner', '21:30', '23:00'),
+      slot('Closer', '01:00', '02:30'),
+      slot('Backwards', '22:00', '21:00'),
+      { stage: '', artist: 'x', startsAt: '20:00', endsAt: '21:00', endGuessed: false },
+      slot('Bad time', '9pm', '23:00'),
+    ]);
+    expect(answer.stored).toBe(2);
+    expect(answer.rejected.map((r) => r.index)).toEqual([2, 3, 4]);
+    const stored = await get<ScheduleSlot[]>('/schedule?night=2026-12-12');
+    expect(stored.map((s) => new Date(s.startsAt).toISOString())).toEqual([
+      '2026-12-12T19:30:00.000Z',
+      '2026-12-12T23:00:00.000Z',
+    ]);
+  });
+
+  test('replaces the night, but not with nothing', async () => {
+    await importNight([slot('New', '20:00', '21:00')]);
+    expect((await get<ScheduleSlot[]>('/schedule')).map((s) => s.artist)).toEqual(['New']);
+    await importNight([slot('Broken', 'x', 'y')]);
+    expect((await get<ScheduleSlot[]>('/schedule')).map((s) => s.artist)).toEqual(['New']);
+  });
+
+  test('rejects an impossible date', async () => {
+    expect((await send('/schedule/import', { night: '2026-13-40', slots: [] })).status).toBe(400);
+  });
+});

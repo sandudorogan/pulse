@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type {
   ActivePromptResponse, Device, PromptDetail, ServerToPanel, ServerToPhone, TimeResponse,
 } from '@pulse/shared';
 import { startServer, type RunningServer } from '../src/server';
 
 const KEY = 'test-key';
+const scratch = mkdtempSync(join(tmpdir(), 'pulse-'));
 let server: RunningServer;
 
 beforeEach(() => {
-  server = startServer({ port: 0, key: KEY, dbPath: ':memory:', webDir: null });
+  server = startServer({ port: 0, key: KEY, dbPath: ':memory:', dataDir: scratch, webDir: null });
 });
 afterEach(() => server.stop());
 
