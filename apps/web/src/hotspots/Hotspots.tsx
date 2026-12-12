@@ -1,6 +1,6 @@
 // Where people film, for the sponsor team: a heat map of the site for the prompts fired in the
 // chosen time, with the stage fronts greyed out, and the busiest spots left to send a team to.
-// The map zooms like a map app: click a place to zoom in on it, scroll or pinch to zoom in and out
+// The map zooms like a map app: click a place to zoom in on it (at full zoom, a click goes back out), scroll or pinch to zoom in and out
 // around the pointer, drag to move, + and − to zoom, Esc for the whole site. Tapping a numbered
 // spot or a stage's count opens it: the map zooms in and shows its people in small groups, each
 // with a count, adding up to its number. Positions are rough on purpose. The stages are the
@@ -350,6 +350,8 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
       const id = stand.getAttribute('data-stand')!;
       return onStand(id === standId ? null : id);
     }
+    // Zoomed all the way in, the next click goes back out to the whole site.
+    if (mapView.scale >= MAX_SCALE) return onView(WHOLE);
     const at = toMap(e, mapView);
     onView(clampView({ scale: mapView.scale * 2, x: at.x, y: at.y }));
   }
@@ -367,7 +369,7 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
     <div className="min-w-0">
     <figure
       ref={ref}
-      className={`relative scroll-mt-36 touch-none select-none overflow-hidden rounded-xl border border-line bg-[#0b0b0b] ${dragging ? 'cursor-grabbing' : scale < MAX_SCALE ? 'cursor-zoom-in' : 'cursor-grab'}`}
+      className={`relative scroll-mt-36 touch-none select-none overflow-hidden rounded-xl border border-line bg-[#0b0b0b] ${dragging ? 'cursor-grabbing' : scale < MAX_SCALE ? 'cursor-zoom-in' : 'cursor-zoom-out'}`}
       style={{ aspectRatio: `${VIEW_W} / ${VIEW_H}` }}
       onPointerDown={down}
       onPointerMove={move}
@@ -543,7 +545,7 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
       <figcaption className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-muted">
         Fewer
         <span className="h-2 w-20 rounded-full" style={{ background: 'linear-gradient(90deg, rgba(70,60,200,0.3), #463cc8, #46aaff, #ff6ebe, #fff)' }} />
-        More people filming · click or scroll to zoom, Esc for all
+        More people filming · click or scroll to zoom, click at full zoom or Esc for all
       </figcaption>
     </figure>
       {standLevel && standId && (() => {
