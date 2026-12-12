@@ -1,12 +1,13 @@
 # PulseCountdown
 
-`PulseCountdown.tsx` draws the iPhone Lock Screen and Dynamic Island countdown.
-Import these calls from `widgets/index.ts` in the attendee app.
+`PulseCountdown.tsx` draws the iPhone lock screen and Dynamic Island countdown (tech spec 8).
+`index.ts` exports `liveActivity`, shaped like `LiveActivityImpl` in `src/countdown.ts`.
+
+Register it once at startup (A, in `index.ts` or `src/countdown.ts`):
 
 ```ts
-startPulseCountdown(prompt, clockOffsetMs); // On a WebSocket prompt, before navigation
-endPulseCountdowns();                       // On Saved or Expired
-startTestCountdown(clockOffsetMs);          // On the Settings test button (15 seconds)
+import { liveActivity } from './widgets';
+registerLiveActivity(liveActivity);
 ```
 
-Keep the in-app countdown and haptics running even when start returns `false`.
+`start` throws when Live Activities are off in the iPhone settings. `startSystemCountdown` already catches that, so the in-app countdown carries on.
