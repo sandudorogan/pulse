@@ -15,6 +15,13 @@ export function useAccessKey() {
   useEffect(() => {
     localStorage.setItem(KEY_STORE, key);
   }, [key]);
+  // A server with the key check off answers without one. Any non-empty key then starts the page.
+  useEffect(() => {
+    if (key) return;
+    fetch('/api/time')
+      .then((r) => r.ok && setKey((typed) => typed || 'open'))
+      .catch(() => {});
+  }, [key]);
   return [key, setKey] as const;
 }
 

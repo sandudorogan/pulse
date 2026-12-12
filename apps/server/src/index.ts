@@ -8,7 +8,9 @@ import { createClaudeVision } from './vision';
 
 const repoRoot = resolve(import.meta.dir, '../../..');
 
-const key = process.env.PULSE_KEY;
+// Open mode takes any access key, for testing with the phone apps without setting one up.
+const open = process.env.PULSE_OPEN === '1';
+const key = process.env.PULSE_KEY || (open ? 'open' : '');
 if (!key) {
   console.error('PULSE_KEY is not set. Copy .env.example to .env in the repo root and fill it in.');
   process.exit(1);
@@ -29,6 +31,7 @@ const apiKey = process.env.ANTHROPIC_API_KEY;
 const vision = apiKey ? createClaudeVision(apiKey) : null;
 
 const server = startServer({
+  open,
   push,
   vision,
   port: Number(process.env.PORT) || 8787,
@@ -46,3 +49,4 @@ console.log(
     ? `Operator panel: http://localhost:${server.port}/operator`
     : 'Web app not built. Run: bun run --filter @pulse/web build',
 );
+if (open) console.log('Access key check: OFF (PULSE_OPEN=1). Anyone who can reach this server can use it.');

@@ -34,6 +34,17 @@ docker compose -f apps/server/compose.yaml logs -f server
 - Android push: copy the key in with `docker compose -f apps/server/compose.yaml cp <file> server:/data/service-account.json`, then set `FCM_SERVICE_ACCOUNT=/data/service-account.json` in `.env` and run `up -d` again.
 - Every countdown is timed by the server's clock, so keep the host synced with NTP.
 
+## No keys, for testing
+
+Runs with no `.env`, no access key, no Firebase and no AI key. The second command loads a mock night (schedule, stage feed, eight clips) from free [Mixkit](https://mixkit.co/) stock video.
+
+```
+docker compose -f apps/server/compose.yaml -f apps/server/compose.open.yaml up -d --build
+docker compose -f apps/server/compose.yaml exec server bun apps/server/src/demoSeed.ts
+```
+
+A phone app can be given any key. Android over USB works with the app's default address after `adb reverse tcp:8787 tcp:8787`; over Wi-Fi, use `http://<this computer's address>:8787` in a development build. Anyone on the same network can use the server, so do not put a tunnel in front of it in this mode. Push stays off: a prompt reaches a phone while the app is open.
+
 ## Android push
 
 Put the Firebase service-account JSON outside git (a name containing `service-account` is ignored by `.gitignore`) and set `FCM_SERVICE_ACCOUNT` in `.env` to its path, from the repo root or absolute. The server prints `Android push: on` when it has it.
@@ -71,7 +82,7 @@ Types are in `@pulse/shared`. Every `/api` request carries the header `x-pulse-k
 | `/ws?role=phone&deviceId=…&key=…` | done |
 | `PATCH /api/devices/:id`, `POST /api/prompts/:id/ack` | done |
 | FCM push to Android | done, needs `FCM_SERVICE_ACCOUNT` |
-| `POST /api/clips`, `GET /api/clips`, `PATCH /api/clips/:id` | done, no automatic clip check yet |
+| `POST /api/clips`, `GET /api/clips`, `PATCH /api/clips/:id` | done |
 | `POST /api/segments`, `GET /api/segments`, `GET /api/master/live.m3u8` | done, master devices only |
 | `POST /api/schedule/import`, `GET /api/schedule` | done |
 

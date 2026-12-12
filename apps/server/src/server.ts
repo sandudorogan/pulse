@@ -11,6 +11,7 @@ import type { Vision } from './vision';
 export interface ServerOptions {
   port: number;
   key: string;
+  open?: boolean;
   dbPath: string;
   dataDir: string;
   webDir: string | null;
@@ -28,12 +29,12 @@ export interface RunningServer {
 }
 
 export function startServer(options: ServerOptions): RunningServer {
-  const { port, key, dbPath, dataDir, webDir, push = null, vision = null, retryDelayMs } = options;
+  const { port, key, open, dbPath, dataDir, webDir, push = null, vision = null, retryDelayMs } = options;
   const store = openStore(dbPath);
   const hub = createHub();
   const dispatcher = createDispatcher(store, hub, push);
   const checker = createClipChecker({ store, hub, dataDir, vision, retryDelayMs });
-  const app = createApp({ key, store, hub, dispatcher, checker, dataDir, webDir });
+  const app = createApp({ key, open, store, hub, dispatcher, checker, dataDir, webDir });
   const server = Bun.serve({ port, fetch: app.fetch, websocket });
   const pinger = setInterval(() => hub.ping(), PING_EVERY_MS);
   checker.start();

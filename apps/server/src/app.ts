@@ -51,6 +51,8 @@ async function parse<T>(c: Context, schema: z.ZodType<T>) {
 
 export interface AppOptions {
   key: string;
+  /** Skips the key check. Only for a server that nothing else can reach. */
+  open?: boolean;
   store: Store;
   hub: Hub;
   dispatcher: Dispatcher;
@@ -61,7 +63,7 @@ export interface AppOptions {
   webDir: string | null;
 }
 
-export function createApp({ key, store, hub, dispatcher, checker, dataDir, webDir }: AppOptions) {
+export function createApp({ key, open = false, store, hub, dispatcher, checker, dataDir, webDir }: AppOptions) {
   const app = new Hono();
 
   const withLive = (d: StoredDevice): Device => ({ ...d, connected: hub.isConnected(d.id) });
@@ -75,7 +77,7 @@ export function createApp({ key, store, hub, dispatcher, checker, dataDir, webDi
   // Video and image tags cannot send headers, so reading also accepts the key as a cookie.
   // Writes still need the header, which another site cannot set.
   const allowed = (c: Context) =>
-    c.req.header(KEY_HEADER) === key || (c.req.method === 'GET' && getCookie(c, 'pulse_key') === key);
+    open || c.req.header(KEY_HEADER) === key || (c.req.method === 'GET' && getCookie(c, 'pulse_key') === key);
 
   app.get('/files/:folder/:name', (c) => {
     if (!allowed(c)) return c.json({ error: 'bad key' }, 401);
@@ -190,7 +192,7 @@ export function createApp({ key, store, hub, dispatcher, checker, dataDir, webDi
     WS_PATH,
     async (c, next) => {
       const { key: given, role, deviceId } = c.req.query();
-      if (given !== key) return c.text('bad key', 401);
+      if (!open && given !== key) return c.text('bad key', 401);
       if (role !== 'panel' && !(role === 'phone' && deviceId)) return c.text('bad role', 400);
       await next();
     },

@@ -1,0 +1,7 @@
+# No access key, for testing with the phone apps. Add after compose.yaml:
+#   docker compose -f apps/server/compose.yaml -f apps/server/compose.open.yaml up -d --build
+# To turn the key back on, run "up -d" with compose.yaml alone.
+services:
+  server:
+    environment:
+      PULSE_OPEN: "1"
