@@ -28,9 +28,13 @@ export interface QueuedClip {
 const FILE = 'pulse-clips.json';
 const BACKOFF_S = [2, 5, 15, 30];
 
-let clips: QueuedClip[] = readJsonArray<QueuedClip>(FILE).map((c) =>
-  c.state === 'uploading' ? { ...c, state: 'waiting' } : c,
-);
+let clips: QueuedClip[] = readJsonArray<QueuedClip>(FILE).map((c) => ({
+  ...c,
+  // iOS can move the app's documents directory during an update.
+  fileUri: c.fileUri.endsWith('/clips/' + c.id + '.mp4')
+    ? new File(Paths.document, 'clips', c.id + '.mp4').uri : c.fileUri,
+  state: c.state === 'uploading' ? 'waiting' : c.state,
+}));
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let running = false;

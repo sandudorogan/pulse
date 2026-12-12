@@ -27,6 +27,8 @@
     "scheme": "pulse",
     "plugins": [
       "expo-router",
+      "expo-video",
+      "expo-image",
       [
         "expo-notifications",
         {

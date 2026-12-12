@@ -8,9 +8,11 @@ import { getState, setSettings, setState, useStore } from './state';
 import { reconnect, registerDevice, resyncClock } from './session';
 import { startSystemCountdown } from './countdown';
 import { Button, Card, Dot, s } from './ui';
+import { retryNow, useClips } from './uploads';
 import { theme } from './theme';
 
 export default function SettingsSheet({ onClose }: { onClose: () => void }) {
+  const retries = useClips().filter((clip) => clip.state === 'failed' || clip.state === 'rejected');
   const st = useStore((x) => x);
   const [url, setUrl] = useState(st.settings.serverUrl);
   const [key, setKey] = useState(st.settings.key);
@@ -74,6 +76,12 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
               <Text style={s.body}>Keep screen awake</Text>
               <Switch value={st.settings.keepAwake} onValueChange={(v) => setSettings({ keepAwake: v })} />
             </Card>
+            {retries.map((clip) => (
+              <Card key={clip.id} style={{ gap: theme.space.sm }}>
+                <Text style={s.dim}>{new Date(clip.recordedAt).toLocaleTimeString()} · {clip.error}</Text>
+                <Button title="Retry upload" kind="ghost" onPress={() => retryNow(clip.id)} />
+              </Card>
+            ))}
             <Button title="Test countdown (15 s)" kind="ghost" onPress={testCountdown} />
             <Button title="Forget joined state" kind="danger" onPress={() => setState({ joined: false, filmed: [], lastPrompt: null })} />
           </ScrollView>

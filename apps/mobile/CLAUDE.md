@@ -8,9 +8,9 @@ Read [AGENTS.md](AGENTS.md) for Expo rules, and the root [CLAUDE.md](../../CLAUD
 |---|---|---|
 | Shared client: REST, clock sync, WebSocket | `packages/app-kit/src/*` | Done. `PulseApi` uploads a `Blob` (`new File(uri)` from expo-file-system), as Expo's `fetch` requires. |
 | Store, session, push token, prompt handling | `src/state.ts`, `src/session.ts` | Done. Android registers its FCM token on start. An iPhone gets prompts over the WebSocket only. |
-| Home timeline, Join card, settings sheet | `src/Timeline.tsx`, `src/JoinCard.tsx`, `src/SettingsSheet.tsx`, `src/app/index.tsx` | Built by B (#25). Two views only: Home and Record. Record now opens `/prompt/now`. |
+| Home timeline, Join card, settings sheet | `src/Timeline.tsx`, `src/JoinCard.tsx`, `src/SettingsSheet.tsx`, `src/app/index.tsx` | Built by B (#25). Two views only: Home and Record. Home shows local video thumbnails. The floating camera opens the active prompt or `/prompt/now`. |
 | Record | `src/app/prompt/[id].tsx` | "Get ready" until 10 s before `showAt`, then 10 to 0 with a heavy haptic each second. Holding the screen records. The countdown exists to give the attendee time to film, so recording may start at any point during it ("Hold to start now"): this is intended, not a bug. Max 10 s, under 2 s is discarded. It returns to Home after the clip is queued. |
-| Upload queue | `src/uploads.ts` | On disk (`pulse-clips.json`, `documents/clips/`). Retries back off at 2, 5, 15 and 30 s, then every 60 s. A 4xx answer (except 408 and 429) marks the clip `rejected`, which the timeline shows as "Not accepted" with a manual Retry. |
+| Upload queue | `src/uploads.ts` | On disk (`pulse-clips.json`, `documents/clips/`). Retries back off at 2, 5, 15 and 30 s, then every 60 s. A 4xx answer (except 408 and 429) marks the clip `rejected`. Manual retries are in Settings. |
 | FCM background task | `src/tasks.ts` | Reads the data message from `data.dataString`, starts the native countdown, then acks `received`. It passes `vibrate: false` when the app is in the foreground. |
 | Android native countdown | `modules/pulse-countdown/android/...` | `PulseCountdownService`, a `shortService` foreground service with a wake lock, runs the countdown:<br>- **Waiting:** "Get ready", no timer.<br>- **Last 10 s:** the system timer counts 10 to 0, with a 90 ms alarm-usage buzz each second.<br>- **At zero:** a 600 ms buzz and "Film now".<br>The notification is promoted to a Live Update on Android 16+. If the service cannot start, it falls back to a plain notification. |
 | Firebase and EAS | `app.config.js`, `eas.json` | `google-services.json` is gitignored. EAS reads it from the secret file variable `GOOGLE_SERVICES_JSON`. EAS project `@alexandervld/festival-pulse`, build profile `development`. |
@@ -21,7 +21,7 @@ All of this passed (details in #21 and #25):
 - FCM push with the app open, with the phone locked, and with the app swiped away.
 - On the lock screen, 10 buzzes exactly 1 s apart, then a long buzz and "Film now".
 - Tapping the notification opens Record.
-- A server prompt runs through Record, then back to Home with the clip shown as Uploaded.
+- A server prompt runs through Record, then back to Home.
 - Record now, and holding during the countdown.
 - The settings sheet.
 
@@ -51,6 +51,5 @@ All of this passed (details in #21 and #25):
 
 - **Release (`preview`) build for the demo phones:** faster cold start, and no dev menu.
 - **Keep-awake switch colour:** it is Android's default teal, not the accent pink (B's sheet).
-- **Timeline badge:** it shows the upload state only. A clip the server's review rejected still reads "Uploaded".
 - **Timetable:** empty until someone calls `POST /api/schedule/import` for the night.
 - **iPhone:** B owns it (Live Activity, `widgets/`).

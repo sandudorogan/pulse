@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AppState, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, FlatList, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { useIsFocused } from 'expo-router';
 import type { ScheduleSlot } from '@pulse/shared';
 import { api } from './session';
@@ -7,7 +9,7 @@ import { useStore } from './state';
 import { readJsonArray, writeJson } from './storage';
 import { theme } from './theme';
 import { Card, s } from './ui';
-import { retryNow, useClips, type QueuedClip } from './uploads';
+import { useClips, type QueuedClip } from './uploads';
 
 const FILE = 'pulse-schedule.json';
 const { color, space, font, radius } = theme;
@@ -59,20 +61,22 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   return (
     <FlatList
       data={rows}
-      contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}
+      contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 96 }}
       ListHeaderComponent={
         <View style={{ gap: space.gap, marginBottom: space.gap }}>
           {children}
           <Text style={s.title}>Tonight</Text>
-          {!slots.length && <Text style={s.dim}>The timetable shows up here once the organisers publish it.</Text>}
+          {!slots.length && !clips.length && <Text style={s.dim}>The timetable shows up here once the organisers publish it.</Text>}
         </View>
       }
-      renderItem={({ item }) => (
+      renderItem={({ item, index }) => (
         <View style={styles.row}>
           <Text style={[s.dim, styles.time]}>{time(item.at)}</Text>
           <View style={styles.track}>
-            <View style={styles.line} />
-            <View style={[s.dot, { backgroundColor: 'slot' in item ? color.textDim : color.accent }]} />
+            <View style={[styles.line, index === 0 && { top: 10 }, index === rows.length - 1 && { height: 10 }]} />
+            <View style={[styles.marker, item.key === 'now' && styles.current]}>
+              <View style={[styles.dot, 'slot' in item && { backgroundColor: color.text }]} />
+            </View>
           </View>
           <View style={{ flex: 1 }}>
             {'slot' in item ? <Slot slot={item.slot} active={item.at <= now && now < item.slot.endsAt} />
@@ -101,38 +105,61 @@ function Slot({ slot, active }: { slot: ScheduleSlot; active: boolean }) {
   );
 }
 
-const badges = {
-  done: ['Uploaded', color.ok],
-  waiting: ['Waiting', color.gold],
-  uploading: ['Uploading', color.gold],
-  failed: ['Failed', color.danger],
-  rejected: ['Not accepted', color.danger],
-};
-
 function Clip({ clip }: { clip: QueuedClip }) {
-  const [label, backgroundColor] = badges[clip.state];
+  const { fileUri, durationMs, label } = clip;
+  const [frame, setFrame] = useState<VideoThumbnail>();
+
+  useEffect(() => {
+    const player = createVideoPlayer(null);
+    let released = false;
+    function release() {
+      if (released) return;
+      released = true;
+      sub.remove();
+      player.release();
+    }
+    const sub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'error') return release();
+      if (status !== 'readyToPlay') return;
+      player.generateThumbnailsAsync([durationMs / 2000], { maxWidth: 640 })
+        .then(([image]) => setFrame(image))
+        .catch(console.warn)
+        .finally(release);
+    });
+    player.replaceAsync(fileUri).catch(release);
+    return release;
+  }, [fileUri, durationMs]);
+
+  const seconds = Math.round(durationMs / 1000);
   return (
-    <View style={{ gap: space.xs }}>
-      <Text style={styles.title}>Your clip · {clip.label || 'Pulse'}</Text>
-      <View style={s.row}>
-        <Text style={s.dim}>{(clip.durationMs / 1000).toFixed(1)} s{clip.late && ' · late'}</Text>
-        <Text style={[styles.overline, styles.badge, { backgroundColor }]}>{label}</Text>
-      </View>
-      {(clip.state === 'failed' || clip.state === 'rejected') && (
-        <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => retryNow(clip.id)}>
-          <Text style={[s.dim, { color: color.accent }]}>Retry now · {clip.error}</Text>
-        </Pressable>
-      )}
+    <View style={styles.clip} accessible accessibilityLabel={`Video ${label}, ${seconds} seconds`}>
+      {frame && <Image source={frame} style={StyleSheet.absoluteFill} />}
+      {!!label && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{label}</Text>}
+      <Text style={[styles.caption, styles.duration]}>{clip.late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: space.gap, paddingBottom: space.gap },
-  time: { width: 44, fontVariant: ['tabular-nums'] },
-  track: { alignItems: 'center', paddingTop: 6 },
-  line: { position: 'absolute', top: 0, bottom: -space.gap, width: 1, backgroundColor: color.border },
+  row: { flexDirection: 'row', gap: space.sm, paddingBottom: space.md },
+  time: { fontSize: font.caption, fontVariant: ['tabular-nums'], lineHeight: 20 },
+  track: { alignItems: 'center' },
+  line: { position: 'absolute', top: 0, bottom: -space.md, width: 2, backgroundColor: color.border },
+  marker: {
+    width: 20, height: 20, borderRadius: radius.pill, backgroundColor: color.bg,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  current: { borderWidth: 2, borderColor: color.accent },
+  dot: { width: 12, height: 12, borderRadius: radius.pill, backgroundColor: color.accent },
   title: { color: color.text, fontSize: font.body, fontWeight: '700' },
   overline: { color: color.textDim, fontSize: font.caption, fontWeight: '700', textTransform: 'uppercase' },
-  badge: { color: color.accentText, borderRadius: radius.pill, overflow: 'hidden', paddingHorizontal: space.sm, paddingVertical: space.xs },
+  clip: {
+    aspectRatio: 1.8, backgroundColor: color.surfaceHigh, borderRadius: radius.md, overflow: 'hidden',
+    flexDirection: 'row', alignItems: 'flex-end', padding: space.sm, gap: space.sm,
+  },
+  caption: {
+    backgroundColor: color.scrim, borderRadius: radius.sm, overflow: 'hidden',
+    paddingHorizontal: space.sm, paddingVertical: space.xs, flexShrink: 1,
+  },
+  duration: { marginLeft: 'auto', color: color.text, fontSize: font.caption, fontWeight: '600', flexShrink: 0 },
 });
