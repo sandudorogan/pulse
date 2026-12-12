@@ -52,6 +52,11 @@ describe('batch planner', () => {
     expect(plan.skipped).toBe(1);
   });
 
+  test('copes with a night shorter than a minute', () => {
+    const plan = planBatches({ ...input, nightStart: start + 30_000, nightEnd: start + 40_000, keyMoments: [], randomMoments: 3 });
+    for (const m of plan.moments) expect(m.time - start).toBeGreaterThanOrEqual(30_000);
+  });
+
   test('refuses an empty night', () => {
     expect(() => planBatches({ ...input, nightEnd: input.nightStart })).toThrow();
   });
