@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -67,9 +67,22 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   const rows = timelineRows(events, grouped, now);
   const owners = grouped ? [] : timelineOwners(rows);
 
+  const list = useRef<FlatList>(null);
+  const toNow = (index: number) => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+  const nowIndex = rows.findIndex(row => row.key === 'now');
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => toNow(nowIndex));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   return (
     <FlatList
+      ref={list}
       data={rows}
+      onScrollToIndexFailed={({ index, averageItemLength }) => {
+        list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+        requestAnimationFrame(() => toNow(index));
+      }}
       contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom + space.xl }}
       ListHeaderComponent={
         <View style={{ gap: space.md, marginBottom: space.md }}>
