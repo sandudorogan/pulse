@@ -1,0 +1,66 @@
+diff --git a/android/src/main/java/expo/modules/camera/ExpoCameraView.kt b/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
+index a676d64..94c0255 100644
+--- a/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
++++ b/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
+@@ -125,6 +125,11 @@ class ExpoCameraView(
+   var camera: Camera? = null
+   private var activeRecording: Recording? = null
+ 
++  // Pulse: the recording is persistent, so switching between the front and back camera
++  // rebinds this same VideoCapture to the other camera and the video carries on.
++  private var videoCaptureUseCase: VideoCapture<Recorder>? = null
++  private var recordingInProgress = false
++
+   private var cameraProvider: ProcessCameraProvider? = null
+   private var imageCaptureUseCase: ImageCapture? = null
+   private var imageAnalysisUseCase: ImageAnalysis? = null
+@@ -350,6 +355,7 @@ class ExpoCameraView(
+     }
+   }
+ 
++  @SuppressLint("UnsafeOptInUsageError")
+   fun record(options: RecordingOptions, promise: Promise, cacheDirectory: File) {
+     val file = FileSystemUtils.generateOutputFile(cacheDirectory, "Camera", ".mp4")
+     val fileOutputOptions = FileOutputOptions.Builder(file)
+@@ -367,11 +373,13 @@ class ExpoCameraView(
+         promise.reject(Exceptions.MissingPermissions(Manifest.permission.RECORD_AUDIO))
+         return
+       }
++      recordingInProgress = true
+       activeRecording = it.prepareRecording(context, fileOutputOptions)
+         .apply {
+           if (!mute) {
+             withAudioEnabled()
+           }
++          asPersistentRecording()
+         }
+         .start(ContextCompat.getMainExecutor(context)) { event ->
+           when (event) {
+@@ -399,6 +407,7 @@ class ExpoCameraView(
+               }
+             }
+             is VideoRecordEvent.Finalize -> {
++              recordingInProgress = false
+               when (event.error) {
+                 VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED,
+                 VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED,
+@@ -529,7 +538,9 @@ class ExpoCameraView(
+     val selectedCameraInfo = cameraSelector
+       .filter(cameraProvider.availableCameraInfos)
+       .firstOrNull()
+-    val videoCapture = createVideoCapture(selectedCameraInfo)
++    // Pulse: keep the use case the running recording is attached to.
++    val videoCapture = videoCaptureUseCase?.takeIf { recordingInProgress }
++      ?: createVideoCapture(selectedCameraInfo).also { videoCaptureUseCase = it }
+     releaseBarcodeAnalyzer()
+     imageAnalysisUseCase = if (shouldScanBarcodes) {
+       createImageAnalyzer()
+@@ -896,6 +907,8 @@ class ExpoCameraView(
+ 
+   fun cleanupCamera() {
+     orientationEventListener.disable()
++    // Pulse: a persistent recording outlives unbindAll, so end it with the view.
++    activeRecording?.close()
+     cancelCoroutineScope()
+     cameraProvider?.unbindAll()
+     releaseBarcodeAnalyzer()

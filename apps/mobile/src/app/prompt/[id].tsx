@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,6 +27,8 @@ const STROKE = 6;
 const CIRC = 2 * Math.PI * (RING - STROKE / 2);
 /** Share of the screen height the finger travels, while holding, to go from no zoom to full zoom. */
 const ZOOM_TRAVEL = 0.45;
+/** Android keeps filming across a camera switch (persistent recording, patches/expo-camera@58.0.15.patch). iOS would stop. */
+const FLIP_WHILE_FILMING = Platform.OS === 'android';
 
 export default function PromptScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -52,7 +54,10 @@ export default function PromptScreen() {
   const [zoom, setZoom] = useState(0);
   // While the finger holds the screen: sliding it up zooms in, sliding back down zooms out (as in Instagram).
   const holding = useRef(false);
-  const drag = useRef({ y: 0, zoom: 0 });
+  const drag = useRef({ id: '', y: 0, lastY: 0, zoom: 0 });
+  // Where the switch-camera button is, so a second finger can tap it while the first one films.
+  const flipBox = useRef<ComponentRef<typeof View>>(null);
+  const flipRect = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const { height } = useWindowDimensions();
 
   // Mark this screen open, ack "opened", and load the prompt if we came from a link.
@@ -174,18 +179,32 @@ export default function PromptScreen() {
   }
 
   function onTouchStart(e: GestureResponderEvent) {
-    drag.current = { y: e.nativeEvent.pageY, zoom };
+    const { identifier, pageX, pageY } = e.nativeEvent;
+    if (!holding.current) {
+      drag.current = { id: String(identifier), y: pageY, lastY: pageY, zoom };
+      return;
+    }
+    // A second finger while filming: on the switch button, it flips the camera and filming carries on.
+    const box = flipRect.current;
+    const slop = 16;
+    if (FLIP_WHILE_FILMING && box && pageX >= box.x - slop && pageX <= box.x + box.w + slop && pageY >= box.y - slop && pageY <= box.y + box.h + slop) flip();
   }
 
   function onTouchMove(e: GestureResponderEvent) {
     if (!holding.current) return;
-    const next = drag.current.zoom + (drag.current.y - e.nativeEvent.pageY) / (height * ZOOM_TRAVEL);
+    // Only the finger that started filming zooms.
+    const finger = e.nativeEvent.touches.find((x) => String(x.identifier) === drag.current.id);
+    if (!finger) return;
+    drag.current.lastY = finger.pageY;
+    const next = drag.current.zoom + (drag.current.y - finger.pageY) / (height * ZOOM_TRAVEL);
     const clamped = Math.round(Math.min(1, Math.max(0, next)) * 100) / 100;
     if (clamped !== zoom) setZoom(clamped);
   }
 
   function flip() {
     setZoom(0);
+    // Zooming starts again from where the finger is now.
+    drag.current = { ...drag.current, y: drag.current.lastY, zoom: 0 };
     setFacing((f) => (f === 'back' ? 'front' : 'back'));
     void Haptics.selectionAsync().catch(() => {});
   }
@@ -203,6 +222,8 @@ export default function PromptScreen() {
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       disabled={!holdable || !cameraReady}
+      // Nothing may take the touch over while filming, or the video would stop.
+      cancelable={false}
     >
       {showCamera && (
         <CameraView
@@ -266,19 +287,27 @@ export default function PromptScreen() {
             {toast && <Text style={[st.recPill, st.recText, { marginBottom: theme.space.md }]}>{toast}</Text>}
             {(phase === 'ready' || phase === 'countdown') && <Text style={[s.body, st.recPill, { fontWeight: '800', marginBottom: theme.space.md }]}>{phase === 'countdown' ? 'Hold to start now' : 'Hold to film · 10 s max'}</Text>}
             <View style={st.controls}>
-              {(phase === 'ready' || phase === 'countdown') && showCamera && (
+              {showCamera && (phase === 'ready' || phase === 'countdown' || (phase === 'recording' && FLIP_WHILE_FILMING)) && (
+                <View
+                  ref={flipBox}
+                  style={st.flip}
+                  onLayout={() => flipBox.current?.measureInWindow((x, y, w, h) => { flipRect.current = { x, y, w, h }; })}
+                  // While filming, the first finger owns the screen: a second finger here is caught by onTouchStart.
+                  pointerEvents={phase === 'recording' ? 'none' : 'auto'}
+                >
                 <Pressable
                   onPress={flip}
                   hitSlop={12}
                   accessibilityRole="button"
                   accessibilityLabel={facing === 'back' ? 'Switch to the front camera' : 'Switch to the back camera'}
-                  style={({ pressed }) => [st.flip, pressed && { opacity: 0.7 }]}
+                  style={({ pressed }) => [st.flipInner, pressed && { opacity: 0.7 }]}
                 >
                   <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke={theme.color.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                     <Path d="M20 7h-3l-1.5-2h-7L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1Z" />
                     <Path d="M9.5 11.5a3 3 0 0 1 5.2-1.2M14.5 14.5a3 3 0 0 1-5.2 1.2M15 9v1.5h-1.5M9 17v-1.5h1.5" />
                   </Svg>
                 </Pressable>
+                </View>
               )}
               <HoldTarget
                 phase={phase}
@@ -353,8 +382,9 @@ const st = StyleSheet.create({
   controls: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   flip: {
     position: 'absolute', left: theme.space.xl, width: 52, height: 52, borderRadius: 26,
-    backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
   },
+  flipInner: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   zoom: { position: 'absolute', right: theme.space.xl },
   inner: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.color.accent, alignItems: 'center', justifyContent: 'center' },
   innerRec: { width: 34, height: 34, borderRadius: 8, backgroundColor: theme.color.accent },
