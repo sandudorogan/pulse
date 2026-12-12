@@ -1,5 +1,41 @@
+import { useEffect } from 'react';
 import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import { startSession } from '../session';
+import { startUploads } from '../uploads';
+import { useStore } from '../state';
+import { theme } from '../theme';
+
+const KEEP_AWAKE_TAG = 'pulse-enrolled';
 
 export default function RootLayout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
+  const keepAwake = useStore((s) => s.joined && s.settings.keepAwake);
+
+  useEffect(() => {
+    const stop = startSession();
+    startUploads();
+    return stop;
+  }, []);
+
+  // An enrolled phone that locks itself drops the WebSocket (tech spec 8).
+  useEffect(() => {
+    if (keepAwake) void activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
+    else void Promise.resolve(deactivateKeepAwake(KEEP_AWAKE_TAG)).catch(() => {});
+  }, [keepAwake]);
+
+  return (
+    <>
+      <StatusBar style="light" />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.color.bg },
+          animation: 'fade',
+        }}
+      >
+        <Stack.Screen name="prompt/[id]" options={{ gestureEnabled: false, animation: 'fade' }} />
+      </Stack>
+    </>
+  );
 }
