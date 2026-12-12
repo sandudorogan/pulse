@@ -10,6 +10,8 @@ import { card, clock, heading, Shell, useAccessKey, useServerNow } from './ui';
 
 /** Clips are grouped into blocks of this many minutes for "Busiest moments". */
 const BLOCK_MIN = 5;
+/** The chart always spans at least this many blocks: an hour. */
+const MIN_BLOCKS = 12;
 
 export function Analytics() {
   const key = useAccessKey();
@@ -108,9 +110,11 @@ function Busiest({ clips }: { clips: Clip[] }) {
       const at = Math.floor(c.recordedAt / size) * size;
       counts.set(at, (counts.get(at) ?? 0) + 1);
     }
-    const first = Math.min(...counts.keys());
+    // At least an hour across, so one busy block is one bar, not the whole chart.
+    const end = Math.floor(last / size) * size;
+    const first = Math.min(...counts.keys(), end - (MIN_BLOCKS - 1) * size);
     const list: { at: number; count: number }[] = [];
-    for (let at = first; at <= last; at += size) list.push({ at, count: counts.get(at) ?? 0 });
+    for (let at = first; at <= end; at += size) list.push({ at, count: counts.get(at) ?? 0 });
     return list;
   }, [clips]);
 
