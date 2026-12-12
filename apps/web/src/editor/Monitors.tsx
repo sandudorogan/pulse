@@ -188,8 +188,10 @@ function checkNote(clip: Clip | null): string | null {
   return reasons ? `Automatic check · ${reasons}` : null;
 }
 
-export function ClipMonitor({ clip, seek, scrub, sync, covered, sound, onSync, onPlayback }: {
+export function ClipMonitor({ clip, author, seek, scrub, sync, covered, sound, onSync, onPlayback }: {
   clip: Clip | null;
+  /** Who filmed the clip. */
+  author: string | null;
   /** True when the clip, not the feed, plays its sound. */
   sound: boolean;
   seek: Seek | null;
@@ -255,7 +257,7 @@ export function ClipMonitor({ clip, seek, scrub, sync, covered, sound, onSync, o
       note={[checkNote(clip), clip && sync && !covered ? 'No camera footage for this moment' : null].filter(Boolean).join(' · ')}
       badge={
         <span className="flex items-center gap-3">
-          {clip && <span className="normal-case tracking-normal">{clock(clip.recordedAt)}{clip.late ? ' · late' : ''}</span>}
+          {clip && <span className="normal-case tracking-normal">{author && <span className="font-bold text-ink">{author} · </span>}{clock(clip.recordedAt)}{clip.late ? ' · late' : ''}</span>}
           {clip && (
             <a href={clip.fileUrl} download={`pulse-${clip.id}.mp4`} className="normal-case tracking-normal text-ink hover:text-accent">
               Download

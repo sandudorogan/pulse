@@ -5,14 +5,12 @@ import { Image } from 'expo-image';
 import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { router, useIsFocused } from 'expo-router';
 import type { ScheduleSlot } from '@pulse/shared';
-import { scheduleEvents } from './session';
+import { api, scheduleEvents } from './session';
 import { useStore } from './state';
 import { readJsonArray, writeJson } from './storage';
 import { theme } from './theme';
 import { Card, s } from './ui';
 import { useClips, type QueuedClip } from './uploads';
-import { useFeed, type FeedClip } from './feed';
-import { api } from './session';
 
 const FILE = 'pulse-schedule.json';
 const { color, space, font, radius } = theme;
@@ -62,17 +60,13 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   const { top, bottom } = useSafeAreaInsets();
   const slots = useSchedule();
   const clips = useClips();
-  const feed = useFeed();
-  function eventFor(clip: { recordedAt: number; label?: string }) {
+  function eventFor(clip: QueuedClip) {
     const active = slots.filter(s => s.startsAt <= clip.recordedAt && clip.recordedAt < s.endsAt);
     return active.length === 1 ? active[0] : active.find(s => s.stage === clip.label);
   }
-  // The upload queue wins for this phone's own clips: it has the local file and the upload state.
-  const own = new Set(clips.map((c) => c.id));
   const rows = [
     ...slots.map((slot) => ({ key: 'slot-' + slot.id, at: slot.startsAt, slot })),
     ...clips.map((clip) => ({ key: 'clip-' + clip.id, at: clip.recordedAt, clip })),
-    ...feed.filter((c) => !own.has(c.id)).map((other) => ({ key: 'feed-' + other.id, at: other.recordedAt, other })),
     { key: 'now', at: now },
   ].sort((a, b) => a.at - b.at);
 
@@ -84,7 +78,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
         <View style={{ gap: space.gap, marginBottom: space.gap }}>
           {children}
           <Text style={s.title}>Timeline</Text>
-          {!slots.length && !clips.length && !feed.length && <Text style={s.dim}>The timetable shows up here once the organisers publish it.</Text>}
+          {!slots.length && !clips.length && <Text style={s.dim}>The timetable shows up here once the organisers publish it.</Text>}
         </View>
       }
       renderItem={({ item, index }) => (
@@ -93,7 +87,6 @@ export default function Timeline({ now, children }: { now: number; children: Rea
             <Text style={[s.dim, { marginBottom: space.sm }]}>{day.format(item.at)}</Text>}
           {'slot' in item ? <Slot slot={item.slot} active={item.at <= now && now < item.slot.endsAt} />
             : 'clip' in item ? <Clip clip={item.clip} event={eventFor(item.clip)} />
-            : 'other' in item ? <OtherClip clip={item.other} event={eventFor(item.other)} />
             : <View style={[s.row, { paddingLeft: space.gap }]}>
                 <Stamp at={now} />
                 <Text style={[styles.title, { color: color.accent }]}>Now</Text>
@@ -157,38 +150,17 @@ function Clip({ clip, event }: { clip: QueuedClip; event?: ScheduleSlot }) {
   const seconds = Math.round(durationMs / 1000);
   const title = event?.artist ?? label;
   return (
-    <ClipCard id={clip.id} at={clip.recordedAt} seconds={seconds} late={clip.late} title={title} author='You' frame={frame} />
-  );
-}
-
-/** A clip another phone filmed, from the server. */
-function OtherClip({ clip, event }: { clip: FeedClip; event?: ScheduleSlot }) {
-  const frame = clip.thumbUrl ? { uri: clip.thumbUrl, headers: api.headers() } : undefined;
-  return (
-    <ClipCard id={clip.id} at={clip.recordedAt} seconds={Math.round(clip.durationMs / 1000)} late={clip.late}
-      title={event?.artist} author={clip.author} frame={frame} />
-  );
-}
-
-function ClipCard({ id, at, seconds, late, title, author, frame }: {
-  id: string; at: number; seconds: number; late: boolean; title?: string; author: string;
-  frame?: VideoThumbnail | { uri: string; headers: Record<string, string> };
-}) {
-  return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Play video${title ? ` ${title}` : ''} by ${author}, ${seconds} seconds`}
-      onPress={() => router.push({ pathname: '/clip/[id]', params: { id } })}
+      accessibilityLabel={`Play video ${title}, ${seconds} seconds`}
+      onPress={() => router.push({ pathname: '/clip/[id]', params: { id: clip.id } })}
       style={({ pressed }) => [styles.clip, pressed && { opacity: 0.8 }]}
     >
       {frame && <Image source={frame} style={StyleSheet.absoluteFill} />}
-      <View style={[s.row, { justifyContent: 'space-between' }]}>
-        <Stamp at={at} />
-        <Text style={[styles.caption, styles.author]} numberOfLines={1}>{author}</Text>
-      </View>
+      <Stamp at={clip.recordedAt} />
       <View style={s.row}>
         {!!title && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{title}</Text>}
-        <Text style={[styles.caption, styles.duration]}>{late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
+        <Text style={[styles.caption, styles.duration]}>{clip.late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
       </View>
     </Pressable>
   );
@@ -213,6 +185,5 @@ const styles = StyleSheet.create({
     backgroundColor: color.scrim, borderRadius: radius.sm, overflow: 'hidden',
     paddingHorizontal: space.sm, paddingVertical: space.xs, flexShrink: 1,
   },
-  author: { color: color.text, fontSize: font.caption, fontWeight: '700', maxWidth: '50%' },
   duration: { marginLeft: 'auto', color: color.text, fontSize: font.caption, fontWeight: '600', flexShrink: 0 },
 });

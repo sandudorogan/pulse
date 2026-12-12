@@ -49,6 +49,8 @@ export function ClipGrid(props: {
   checked: Set<string>;
   /** The clips in Selected. */
   picks: Set<string>;
+  /** Who filmed the clip. */
+  author: (clip: Clip) => string;
   /** Shown when there are no clips. */
   empty?: string;
   onFocus: (clip: Clip) => void;
@@ -96,6 +98,7 @@ export function ClipGrid(props: {
               onClick={() => props.onFocus(clip)}
             >
               <Skim clip={clip} />
+              <span className="block truncate px-2 pt-1 text-xs font-bold text-ink" title={props.author(clip)}>{props.author(clip)}</span>
               <span className="flex justify-between gap-2 px-2 py-1 text-xs tabular-nums text-muted">
                 <span>{clock(clip.recordedAt)}{clip.late && <span className="ml-1 text-warn">late</span>}</span>
                 <span>{(clip.durationMs / 1000).toFixed(0)} s</span>
@@ -104,7 +107,7 @@ export function ClipGrid(props: {
             <input
               type="checkbox"
               className="absolute left-2 top-2 size-4 accent-accent"
-              aria-label={`Select clip from ${clock(clip.recordedAt)}`}
+              aria-label={`Select clip by ${props.author(clip)} from ${clock(clip.recordedAt)}`}
               checked={props.checked.has(clip.id)}
               onChange={() => props.onCheck(clip.id)}
             />

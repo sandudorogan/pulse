@@ -1,6 +1,6 @@
 // The editor (mockups 8 and 12): monitors, timeline, clip grid, keep or reject.
 import type {
-  Clip, ClipPatchRequest, ClipStatus, PromptDetail, ScheduleResponse, ScheduleSlot, Segment,
+  Clip, ClipPatchRequest, ClipStatus, Device, PromptDetail, ScheduleResponse, ScheduleSlot, Segment,
 } from '@pulse/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { panelSocket, request } from '../api';
@@ -32,6 +32,8 @@ export function Editor() {
   const [key, setKey] = useAccessKey();
   const now = useServerNow(key);
   const [clips, setClips] = useState<Clip[]>([]);
+  // Who filmed each clip: the device name the attendee set in the app. Only the editor shows it.
+  const [devices, setDevices] = useState<Device[]>([]);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [slots, setSlots] = useState<ScheduleSlot[]>([]);
   const [prompts, setPrompts] = useState<PromptDetail[]>([]);
@@ -78,9 +80,11 @@ export function Editor() {
       request<Segment[]>(key, '/segments'),
       request<ScheduleResponse>(key, '/schedule'),
       request<PromptDetail[]>(key, '/prompts'),
+      request<Device[]>(key, '/devices'),
     ])
-      .then(([c, s, sl, p]) => {
+      .then(([c, s, sl, p, d]) => {
         setClips(c);
+        setDevices(d);
         setSegments(s);
         setSlots(sl);
         setPrompts(p);
@@ -101,6 +105,7 @@ export function Editor() {
       () => setLive(false),
       (event) => {
         if (event.type === 'clip') setClips((list) => upsert(list, event.clip));
+        else if (event.type === 'device') setDevices((list) => upsert(list, event.device));
         else if (event.type === 'segment') setSegments((list) => upsert(list, event.segment).sort(byStart));
         else if (event.type === 'schedule' || event.type === 'prompt') load();
       },
@@ -135,6 +140,8 @@ export function Editor() {
     (!promptId || c.promptId === promptId) &&
     (!stage || clipStage(c.recordedAt, labels.get(c.promptId), nightSlots) === stage),
   );
+  const names = useMemo(() => new Map(devices.map((d) => [d.id, d.name])), [devices]);
+  const author = (c: Clip) => names.get(c.deviceId) || 'Unknown phone';
   const words = search.trim().toLowerCase();
   // The clips section shows what the timeline shows: the selection, else the zoomed window.
   const zoomed = !!(zoom && full && (zoom.from > full.from || zoom.to < full.to));
@@ -142,7 +149,7 @@ export function Editor() {
   const matches = (c: Clip) =>
     (!status || c.status === status) &&
     (!timing || c.late === (timing === 'late')) &&
-    (!words || `${c.description ?? ''} ${c.tags.join(' ')}`.toLowerCase().includes(words));
+    (!words || `${author(c)} ${c.description ?? ''} ${c.tags.join(' ')}`.toLowerCase().includes(words));
   const order = (a: Clip, b: Clip) => {
     if (sort === 'brightness') return (b.brightness ?? -1) - (a.brightness ?? -1);
     if (sort === 'duration') return b.durationMs - a.durationMs;
@@ -156,7 +163,7 @@ export function Editor() {
         (!span || (c.recordedAt + c.durationMs >= span.from && c.recordedAt <= span.to)) &&
         (!status || c.status === status) &&
         (!timing || c.late === (timing === 'late')) &&
-        (!words || `${c.description ?? ''} ${c.tags.join(' ')}`.toLowerCase().includes(words)),
+        (!words || `${author(c)} ${c.description ?? ''} ${c.tags.join(' ')}`.toLowerCase().includes(words)),
     )
     .sort(order);
   const shown = bin === 'selected' ? chosen : library;
@@ -374,6 +381,7 @@ export function Editor() {
           />
           <ClipMonitor
             clip={focusedClip}
+            author={focusedClip ? author(focusedClip) : null}
             seek={seek}
             scrub={sync ? scrub : null}
             sync={sync}
@@ -478,6 +486,7 @@ export function Editor() {
           focused={focused}
           checked={checked}
           picks={picks}
+          author={author}
           empty={bin === 'selected' ? 'Nothing selected yet. In the Library, press + on a clip, or open it and press A.' : undefined}
           onCheck={check}
           onPick={togglePick}
