@@ -22,3 +22,25 @@ test('overlapping events require a unique stage match', () => {
   expect(standalone).toEqual([unknown]);
   expect(groupClips([side, { ...side }], [video]).standalone).toEqual([video]);
 });
+
+test('the shortest active event wins even when the clip names the longer programme', () => {
+  const set = { ...side, startsAt: 12, endsAt: 14 };
+  const clips = [12, 14].map(recordedAt => ({ recordedAt, label: 'Main' }));
+  for (const slots of [[main, set], [set, main]]) {
+    const { groups } = groupClips(slots, clips);
+    expect(groups.get(set)).toEqual([clips[0]]);
+    expect(groups.get(main)).toEqual([clips[1]]);
+  }
+});
+
+test('team milestones divide a long programme without spilling into the next event', () => {
+  const noon = { ...side, startsAt: 12, endsAt: 12 };
+  const evening = { ...side, startsAt: 18, endsAt: 18 };
+  const next = { ...main, startsAt: 20, endsAt: 30 };
+  const clips = [11, 12, 17, 18, 20].map(recordedAt => ({ recordedAt }));
+  const { groups } = groupClips([evening, main, next, noon], clips);
+  expect(groups.get(main)).toEqual([clips[0]]);
+  expect(groups.get(noon)).toEqual(clips.slice(1, 3));
+  expect(groups.get(evening)).toEqual([clips[3]]);
+  expect(groups.get(next)).toEqual([clips[4]]);
+});
