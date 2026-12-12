@@ -27,8 +27,6 @@ const STROKE = 6;
 const CIRC = 2 * Math.PI * (RING - STROKE / 2);
 /** Share of the screen height the finger travels, while holding, to go from no zoom to full zoom. */
 const ZOOM_TRAVEL = 0.45;
-/** Android keeps filming across a camera switch (persistent recording, patches/expo-camera@58.0.15.patch). iOS would stop. */
-const FLIP_WHILE_FILMING = Platform.OS === 'android';
 
 export default function PromptScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -190,7 +188,7 @@ export default function PromptScreen() {
     // A second finger while filming: on the switch button, it flips the camera and filming carries on.
     const box = flipRect.current;
     const slop = 16;
-    if (FLIP_WHILE_FILMING && box && pageX >= box.x - slop && pageX <= box.x + box.w + slop && pageY >= box.y - slop && pageY <= box.y + box.h + slop) flip();
+    if (box && pageX >= box.x - slop && pageX <= box.x + box.w + slop && pageY >= box.y - slop && pageY <= box.y + box.h + slop) flip();
   }
 
   function onTouchMove(e: GestureResponderEvent) {
@@ -236,7 +234,7 @@ export default function PromptScreen() {
           style={StyleSheet.absoluteFill}
           facing={facing}
           zoom={zoom}
-          mode="video"
+          mode={Platform.OS === 'ios' ? 'persistentVideo' : 'video'}
           videoQuality={VIDEO.quality}
           videoBitrate={VIDEO.bitrate}
           onCameraReady={() => setCameraReady(true)}
@@ -292,7 +290,7 @@ export default function PromptScreen() {
             {toast && <Text style={[st.recPill, st.recText, { marginBottom: theme.space.md }]}>{toast}</Text>}
             {(phase === 'ready' || phase === 'countdown') && <Text style={[s.body, st.recPill, { fontWeight: '800', marginBottom: theme.space.md }]}>{phase === 'countdown' ? 'Hold to start now' : 'Hold to film · 10 s max'}</Text>}
             <View style={st.controls}>
-              {showCamera && (phase === 'ready' || phase === 'countdown' || (phase === 'recording' && FLIP_WHILE_FILMING)) && (
+              {showCamera && holdable && (
                 <View
                   ref={flipBox}
                   style={st.flip}
@@ -331,7 +329,7 @@ export default function PromptScreen() {
 
 /** Drops from 115 % to 100 % in 200 ms on each new second; the last second is pink. */
 function CountdownNumber({ secs }: { secs: number }) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const [scale] = useState(() => new Animated.Value(1));
   useEffect(() => {
     scale.setValue(1.15);
     Animated.timing(scale, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();

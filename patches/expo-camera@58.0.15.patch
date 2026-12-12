@@ -64,3 +64,209 @@ index a676d64..94c0255 100644
      cancelCoroutineScope()
      cameraProvider?.unbindAll()
      releaseBarcodeAnalyzer()
+diff --git a/build/Camera.types.d.ts b/build/Camera.types.d.ts
+index 0be9079..788ccaa 100644
+--- a/build/Camera.types.d.ts
++++ b/build/Camera.types.d.ts
+@@ -18,3 +18,3 @@ export type FlashMode = 'off' | 'on' | 'auto' | 'screen';
+ export type ImageType = 'png' | 'jpg';
+-export type CameraMode = 'picture' | 'video';
++export type CameraMode = 'picture' | 'video' | 'persistentVideo';
+ export type CameraRatio = '4:3' | '16:9' | '1:1';
+diff --git a/ios/Current/CameraEnums.swift b/ios/Current/CameraEnums.swift
+index 702fafa..8014209 100644
+--- a/ios/Current/CameraEnums.swift
++++ b/ios/Current/CameraEnums.swift
+@@ -38,2 +38,3 @@ enum CameraMode: String, Enumerable {
+   case video
++  case persistentVideo
+ }
+diff --git a/ios/Current/CameraSessionManager.swift b/ios/Current/CameraSessionManager.swift
+index 9ac259a..983736a 100644
+--- a/ios/Current/CameraSessionManager.swift
++++ b/ios/Current/CameraSessionManager.swift
+@@ -35,2 +35,3 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+   private var photoOutput: AVCapturePhotoOutput?
++  let persistent = PersistentRecording()
+   private var videoFileOutput: AVCaptureMovieFileOutput?
+@@ -126,4 +127,6 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+     defer { self.session.commitConfiguration() }
+-    if delegate.mode == .video {
+-      if self.videoFileOutput == nil {
++    if delegate.mode != .picture {
++      if delegate.mode == .persistentVideo {
++        persistent.attach(to: session, queue: delegate.sessionQueue)
++      } else if self.videoFileOutput == nil {
+         self.setupMovieFileCapture(withSessionConfiguration: false)
+@@ -167,2 +170,2 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+-    if !delegate.isMuted && delegate.mode == .video {
++    if !delegate.isMuted && delegate.mode != .picture {
+       if let audioCapturedevice = AVCaptureDevice.default(for: .audio) {
+@@ -277,2 +280,3 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+   func stopSession() {
++    persistent.stop()
+     runtimeErrorTask?.cancel()
+@@ -357,2 +361,3 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+       session.commitConfiguration()
++      persistent.orientVideo()
+       delegate.emitAvailableLenses()
+@@ -423,2 +428,2 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+-    let preset = delegate.mode == .video
++    let preset = delegate.mode != .picture
+     ? delegate.videoQuality.toPreset()
+diff --git a/ios/Current/CameraView.swift b/ios/Current/CameraView.swift
+index 4fcefea..6f188ef 100644
+--- a/ios/Current/CameraView.swift
++++ b/ios/Current/CameraView.swift
+@@ -53,3 +53,3 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+       sessionQueue.async {
+-        if self.mode == .video {
++        if self.mode != .picture {
+           self.sessionManager.updateSessionPreset(preset: self.videoQuality.toPreset())
+@@ -228,2 +228,3 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+       if session.isRunning && !isSessionPaused {
++        sessionManager.persistent.stop()
+         isSessionPaused = true
+@@ -311,2 +312,8 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+   func record(options: CameraRecordingOptions, promise: Promise) async {
++    if mode == .persistentVideo {
++      sessionQueue.async {
++        self.sessionManager.persistent.start(options, bitrate: self.videoBitrate, queue: self.sessionQueue, promise: promise)
++      }
++      return
++    }
+     guard let videoFileOutput = sessionManager.currentVideoFileOutput else {
+@@ -358,2 +365,6 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+   func stopRecording() {
++    if mode == .persistentVideo {
++      sessionQueue.async { self.sessionManager.persistent.stop() }
++      return
++    }
+     videoRecording.stopRecording(videoFileOutput: sessionManager.currentVideoFileOutput)
+diff --git a/ios/Current/PersistentRecording.swift b/ios/Current/PersistentRecording.swift
+new file mode 100644
+index 0000000..7c705c1
+--- /dev/null
++++ b/ios/Current/PersistentRecording.swift
+@@ -0,0 +1,114 @@
++import AVFoundation
++import ExpoModulesCore
++
++// Keep the audio and video timeline alive while the session replaces its camera input.
++// All capture callbacks and recording transitions run on the camera's session queue.
++final class PersistentRecording: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
++  private let video = AVCaptureVideoDataOutput()
++  private let audio = AVCaptureAudioDataOutput()
++  private var take: Take?
++
++  func attach(to session: AVCaptureSession, queue: DispatchQueue) {
++    guard session.canAddOutput(video) else { return }
++    session.addOutput(video)
++    video.setSampleBufferDelegate(self, queue: queue)
++    orientVideo()
++    if session.canAddOutput(audio) {
++      session.addOutput(audio)
++      audio.setSampleBufferDelegate(self, queue: queue)
++    }
++  }
++
++  func orientVideo() {
++    video.connection(with: .video)?.videoOrientation = .portrait
++  }
++
++  func start(_ options: CameraRecordingOptions, bitrate: Int?, queue: DispatchQueue, promise: Promise) {
++    guard take == nil else {
++      promise.reject(CameraAlreadyRecordingException())
++      return
++    }
++    guard video.connection(with: .video) != nil else {
++      promise.reject(CameraOutputNotReadyException())
++      return
++    }
++    do {
++      let clip = try Take(bitrate: bitrate, sound: audio.connection(with: .audio) != nil, promise: promise)
++      take = clip
++      if let limit = options.maxDuration {
++        queue.asyncAfter(deadline: .now() + limit) { [weak self, weak clip] in
++          if self?.take === clip { self?.stop() }
++        }
++      }
++    } catch {
++      promise.reject(error)
++    }
++  }
++
++  func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
++    take?.append(sample, isVideo: output === video)
++  }
++
++  func stop() {
++    let clip = take
++    take = nil
++    clip?.finish()
++  }
++}
++
++private final class Take {
++  private let writer: AVAssetWriter
++  private let video: AVAssetWriterInput
++  private let audio: AVAssetWriterInput?
++  private let promise: Promise
++  private var start: CMTime?
++
++  init(bitrate: Int?, sound: Bool, promise: Promise) throws {
++    self.promise = promise
++    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
++    writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
++    video = AVAssetWriterInput(mediaType: .video, outputSettings: [
++      AVVideoCodecKey: AVVideoCodecType.h264,
++      AVVideoWidthKey: 720, AVVideoHeightKey: 1280,
++      AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate ?? 2_000_000]
++    ])
++    audio = sound ? AVAssetWriterInput(mediaType: .audio, outputSettings: [
++      AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100,
++      AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000
++    ]) : nil
++    for input in [video, audio].compactMap({ $0 }) {
++      input.expectsMediaDataInRealTime = true
++      guard writer.canAdd(input) else { throw CameraRecordingFailedException() }
++      writer.add(input)
++    }
++    guard writer.startWriting() else { throw CameraRecordingFailedException() }
++  }
++
++  func append(_ sample: CMSampleBuffer, isVideo: Bool) {
++    let time = CMSampleBufferGetPresentationTimeStamp(sample)
++    if start == nil && isVideo {
++      writer.startSession(atSourceTime: time)
++      start = time
++    }
++    guard let start, time >= start, writer.status == .writing,
++          let input = isVideo ? video : audio, input.isReadyForMoreMediaData else { return }
++    input.append(sample)
++  }
++
++  func finish() {
++    guard start != nil, writer.status == .writing else {
++      writer.cancelWriting()
++      promise.reject(CameraRecordingFailedException())
++      return
++    }
++    video.markAsFinished()
++    audio?.markAsFinished()
++    writer.finishWriting { [writer, promise] in
++      if writer.status == .completed {
++        promise.resolve(["uri": writer.outputURL.absoluteString])
++      } else {
++        promise.reject(CameraRecordingFailedException())
++      }
++    }
++  }
++}
+diff --git a/src/Camera.types.ts b/src/Camera.types.ts
+index 0345aec..9364422 100644
+--- a/src/Camera.types.ts
++++ b/src/Camera.types.ts
+@@ -24 +24 @@ export type ImageType = 'png' | 'jpg';
+-export type CameraMode = 'picture' | 'video';
++export type CameraMode = 'picture' | 'video' | 'persistentVideo';

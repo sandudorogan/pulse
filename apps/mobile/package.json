@@ -45,6 +45,11 @@
         "buildFromSource": [
           "expo-camera"
         ]
+      },
+      "ios": {
+        "buildFromSource": [
+          "expo-camera"
+        ]
       }
     }
   }
