@@ -1,0 +1,12 @@
+# Used instead of a root .dockerignore when building with apps/server/Dockerfile.
+**
+!package.json
+!packages/shared
+!apps/server
+!apps/web
+**/node_modules
+**/dist
+**/.env*
+**/*service-account*.json
+**/*.pem
+**/*.p8

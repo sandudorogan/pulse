@@ -19,6 +19,21 @@ While working on the web app, `bun run --filter @pulse/web dev` serves it with r
 
 Tests: `bun run --filter @pulse/server test`.
 
+## Run it in Docker
+
+From the repo root, with `.env` filled in as above. The image holds the server, the built web pages and `ffmpeg`.
+
+```
+docker compose -f apps/server/compose.yaml up -d --build
+docker compose -f apps/server/compose.yaml logs -f server
+```
+
+- The database and uploads live in the `pulse_data` volume, so a rebuild keeps them. `down -v` deletes them.
+- Another host port: `PUBLISHED_PORT=9000 docker compose -f apps/server/compose.yaml up -d`.
+- Phones need HTTPS. Put your own reverse proxy (with WebSocket upgrade for `/ws`) in front, or add `--profile tunnel` before `up` for a Cloudflare quick tunnel and read its address from `logs tunnel`.
+- Android push: copy the key in with `docker compose -f apps/server/compose.yaml cp <file> server:/data/service-account.json`, then set `FCM_SERVICE_ACCOUNT=/data/service-account.json` in `.env` and run `up -d` again.
+- Every countdown is timed by the server's clock, so keep the host synced with NTP.
+
 ## Android push
 
 Put the Firebase service-account JSON outside git (a name containing `service-account` is ignored by `.gitignore`) and set `FCM_SERVICE_ACCOUNT` in `.env` to its path, from the repo root or absolute. The server prints `Android push: on` when it has it.
@@ -42,7 +57,7 @@ Types are in `@pulse/shared`. Every `/api` request carries the header `x-pulse-k
 | `GET /api/time` | done |
 | `POST /api/devices`, `POST /api/devices/:id/join`, `GET /api/devices` | done |
 | `POST /api/prompts`, `GET /api/prompts`, `GET /api/prompts/:id` | done |
-| `GET /api/prompts/active?deviceId=` | done, `filmed` is always false until clip upload exists |
+| `GET /api/prompts/active?deviceId=` | done |
 | `/ws?role=phone&deviceId=…&key=…` | done |
 | `PATCH /api/devices/:id`, `POST /api/prompts/:id/ack` | done |
 | FCM push to Android | done, needs `FCM_SERVICE_ACCOUNT` |
