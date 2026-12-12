@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type {
   ActivePromptResponse, Clip, PromptDetail, ScheduleImportResponse, ScheduleSlot, Segment,
 } from '@pulse/shared';
+import { parseProgram } from '../../master/src/lib/program';
 import { startServer, type RunningServer } from '../src/server';
 
 const KEY = 'test-key';
@@ -155,6 +156,35 @@ describe('schedule import', () => {
       '2026-12-12T19:30:00.000Z',
       '2026-12-12T23:00:00.000Z',
     ]);
+  });
+
+  test('imports both tracks of a two-day program, including markers and an open end', async () => {
+    const event = (artist: string, startDay: number, startsAt: string, endDay: number | null, endsAt: string | null) =>
+      ({ stage: 'Official programme', artist, startDay, startsAt, endDay, endsAt, kind: 'interval' as const });
+    const marker = (artist: string, day: number, time: string) =>
+      ({ ...event(artist, day, time, null, null), stage: 'Pulse team', kind: 'milestone' as const });
+    const slots = parseProgram({ slots: [
+      event('Check-in', 0, '08:00', null, null),
+      event('Open', 0, '09:30', null, null),
+      event('Build, non-stop', 0, '10:00', 1, '10:00'),
+      event('Finalists named', 1, '10:00', 1, '11:00'),
+      { ...event('Demos', 1, '11:00', null, null), kind: 'open' },
+      marker('Master app track', 0, '12:00'),
+      marker('Gate: 3 phones hit zero', 0, '18:00'),
+      marker('Freeze', 1, '08:00'),
+      marker('Hand-in', 1, '10:00'),
+    ] });
+    expect(slots.filter(s => s.endGuessed).map(s => s.endsAt)).toEqual(['09:30', '10:00']);
+    expect(await importNight(slots)).toEqual({ stored: 9, rejected: [] });
+    const stored = await get<ScheduleSlot[]>('/schedule');
+    const times = (name: string) => {
+      const row = stored.find(s => s.artist === name)!;
+      return [row.startsAt, row.endsAt].map(t => new Date(t).toISOString().slice(5, 16));
+    };
+    expect(times('Check-in')).toEqual(['12-12T06:00', '12-12T07:30']);
+    expect(times('Build, non-stop')).toEqual(['12-12T08:00', '12-13T08:00']);
+    expect(times('Freeze')).toEqual(['12-13T06:00', '12-13T06:00']);
+    expect(times('Demos')).toEqual(['12-13T09:00', '12-13T09:00']);
   });
 
   test('replaces the night, but not with nothing', async () => {

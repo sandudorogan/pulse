@@ -166,7 +166,7 @@ export function Editor() {
   function pickArtist(id: string) {
     setArtist(id);
     const slot = slots.find((s) => s.id === id);
-    setSelection(slot ? { from: slot.startsAt, to: slot.endsAt } : null);
+    setSelection(slot && slot.endsAt > slot.startsAt ? { from: slot.startsAt, to: slot.endsAt } : null);
     if (slot) jump(slot.startsAt);
   }
 

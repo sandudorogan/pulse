@@ -1,4 +1,5 @@
 import type { ScheduleImportRequest, ScheduleImportResponse, ScheduleImportSlot as Slot } from '@pulse/shared';
+import { ProgramScan } from './ProgramScan';
 import { CameraView } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useRef, useState } from 'react';
@@ -66,8 +67,9 @@ export function Schedule({ settings }: { settings: Settings }) {
   }
 
   if (!settings.token) return <Text style={s.body}>Add a scoped DeepInfra token in Settings.</Text>;
-  if (busy && (photo || slots.length)) return <Text style={s.body}>{slots.length ? 'Sending to Mac…' : 'Reading program…'}</Text>;
-  if (editing !== undefined) return <Editor slot={slots[editing]} cancel={() => edit(undefined)} save={slot => {
+  if (busy && photo) return <ProgramScan photo={photo} />;
+  if (busy && slots.length) return <Text style={s.body}>Sending to Mac…</Text>;
+  if (editing !== undefined) return <Editor night={settings.night} slot={slots[editing]} cancel={() => edit(undefined)} save={slot => {
     setSlots(slots.map((old, i) => i === editing ? slot : old));
     edit(undefined);
     report(undefined);
@@ -96,9 +98,14 @@ export function Schedule({ settings }: { settings: Settings }) {
         <Text style={s.subtitle}>{stage}</Text>
         {slots.map((slot, index) => slot.stage === stage &&
           <Pressable key={index} accessibilityRole="button" style={[s.row, s.card]} onPress={() => edit(index)}>
-            <Text style={[s.body, s.numbers]}>{slot.startsAt} – {slot.endsAt}</Text>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={s.subtitle}>{slot.artist}</Text>
+              <Text style={[s.body, s.numbers]}>
+                {dateLabel(settings.night, slot.startDay)} · {slot.startsAt}
+                {!!slot.endsAt && ` – ${slot.endDay !== slot.startDay ? dateLabel(settings.night, slot.endDay) + ' · ' : ''}${slot.endsAt}`}
+              </Text>
+            </View>
             {slot.endGuessed && <Badge text="?" color={colors.gold} />}
-            <Text style={[s.body, { flex: 1 }]}>{slot.artist}</Text>
           </Pressable>)}
       </View>)}
     </ScrollView>
@@ -110,15 +117,27 @@ export function Schedule({ settings }: { settings: Settings }) {
   </View>;
 }
 
-function Editor({ slot, save, cancel }: { slot: Slot; save: (slot: Slot) => void; cancel: () => void }) {
+function dateLabel(night: string, day = 0) {
+  const date = new Date(night);
+  date.setUTCDate(date.getUTCDate() + day);
+  return date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+function Editor({ night, slot, save, cancel }: { night: string; slot: Slot; save: (slot: Slot) => void; cancel: () => void }) {
   const [draft, set] = useState(slot);
-  const labels = { stage: 'Stage', artist: 'Artist', startsAt: 'Start (HH:MM)', endsAt: 'End (HH:MM)' };
+  const labels = { stage: 'Stage', artist: 'Event or artist', startsAt: 'Start (HH:MM)', endsAt: 'End (HH:MM, optional)' };
   return <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
     {(Object.keys(labels) as (keyof typeof labels)[]).map(field =>
       <Field key={field} label={labels[field]} value={draft[field]} autoCorrect={false}
         onChangeText={value => set({ ...draft, [field]: value })} />)}
+    {(['startDay', 'endDay'] as const).map(key => (key === 'startDay' || !!draft.endsAt) &&
+      <View key={key} style={s.row}>
+        <SecondaryButton title="−" disabled={!draft[key]} onPress={() => set({ ...draft, [key]: draft[key]! - 1 })} />
+        <Text style={s.body}>{key === 'startDay' ? 'Start' : 'End'} · {dateLabel(night, draft[key])}</Text>
+        <SecondaryButton title="+" disabled={draft[key] === 6} onPress={() => set({ ...draft, [key]: (draft[key] ?? 0) + 1 })} />
+      </View>)}
     <PrimaryButton title="Save" disabled={!validSlot(draft)}
-      onPress={() => save({ ...draft, endGuessed: slot.endGuessed && draft.endsAt === slot.endsAt })} />
+      onPress={() => save({ ...draft, endGuessed: slot.endGuessed && draft.endsAt === slot.endsAt && draft.endDay === slot.endDay })} />
     <SecondaryButton title="Cancel" onPress={cancel} />
   </ScrollView>;
 }

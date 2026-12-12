@@ -178,17 +178,28 @@ export function Timeline(props: {
 
           {props.stages.map((stage) => (
             <Track key={stage}>
-              {props.slots.filter((s) => s.stage === stage && s.endsAt > view.from && s.startsAt < view.to).map((s) => (
-                <div
-                  key={s.id}
-                  className="absolute inset-y-1 truncate rounded-lg border border-slot-line bg-slot px-2 text-xs leading-6"
-                  // Cut to the window, so the name stays readable when zoomed in.
-                  style={{ left: left(Math.max(s.startsAt, view.from)), width: width(Math.max(s.startsAt, view.from), Math.min(s.endsAt, view.to)) }}
-                  title={`${s.artist} · ${hourMinute(s.startsAt)}–${hourMinute(s.endsAt)}`}
-                >
-                  {s.artist}
-                </div>
-              ))}
+              {props.slots.filter((s) => s.stage === stage && s.startsAt < view.to).map((s) => {
+                const marker = s.startsAt === s.endsAt;
+                if (marker ? s.startsAt < view.from : s.endsAt <= view.from) return null;
+                const start = Math.max(s.startsAt, view.from);
+                const alignRight = marker && start > view.from + (view.to - view.from) * 0.9;
+                return (
+                  <div
+                    key={s.id}
+                    className={marker
+                      ? 'absolute inset-y-1 whitespace-nowrap border-slot-line px-2 text-xs leading-6 ' + (alignRight ? 'border-r-2' : 'border-l-2')
+                      : 'absolute inset-y-1 truncate rounded-lg border border-slot-line bg-slot px-2 text-xs leading-6'}
+                    style={{
+                      left: left(start),
+                      width: marker ? undefined : width(start, Math.min(s.endsAt, view.to)),
+                      transform: alignRight ? 'translateX(-100%)' : undefined,
+                    }}
+                    title={`${s.artist} · ${hourMinute(s.startsAt)}${marker ? '' : '–' + hourMinute(s.endsAt)}`}
+                  >
+                    {s.artist}
+                  </div>
+                );
+              })}
             </Track>
           ))}
 

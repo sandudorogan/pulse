@@ -40,11 +40,14 @@ const clipQuery = z.object({
   sort: z.enum(['time', 'brightness', 'duration']).default('time'),
   q: z.string().optional(),
 });
+const dayOffset = z.number().int().min(0).max(6).optional();
 const slotBody = z.object({
   stage: z.string().trim().min(1).max(100),
   artist: z.string().trim().min(1).max(200),
   startsAt: z.string(),
   endsAt: z.string(),
+  startDay: dayOffset,
+  endDay: dayOffset,
   endGuessed: z.boolean(),
 });
 const scheduleBody = z.object({
@@ -178,13 +181,14 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
         rejected.push({ index, reason: z.prettifyError(slot.error) });
         return [];
       }
-      const startsAt = toServerTimeOnNight(night, slot.data.startsAt);
-      const endsAt = toServerTimeOnNight(night, slot.data.endsAt);
+      const startsAt = toServerTimeOnNight(night, slot.data.startsAt, slot.data.startDay);
+      const point = slot.data.endsAt === '' && slot.data.startDay !== undefined;
+      const endsAt = point ? startsAt : toServerTimeOnNight(night, slot.data.endsAt, slot.data.endDay);
       if (startsAt === null || endsAt === null) {
         rejected.push({ index, reason: 'times must be HH:MM' });
         return [];
       }
-      if (endsAt <= startsAt) {
+      if (!point && endsAt <= startsAt) {
         rejected.push({ index, reason: 'ends before it starts' });
         return [];
       }

@@ -96,7 +96,11 @@ export interface ScheduleImportSlot {
   artist: string;
   /** Clock time as printed, HH:MM, 24-hour. */
   startsAt: string;
+  /** Empty for a start-only event. */
   endsAt: string;
+  /** Calendar offsets from night. Omit for the legacy noon cutoff. */
+  startDay?: number;
+  endDay?: number;
   endGuessed: boolean;
 }
 export interface ScheduleImportRequest {

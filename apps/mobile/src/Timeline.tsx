@@ -106,7 +106,7 @@ function Slot({ slot, active }: { slot: ScheduleSlot; active: boolean }) {
   return (
     <Card style={[styles.slot, active && { borderColor: color.accent }]}>
       <View style={s.row}>
-        <Stamp at={slot.startsAt} end={slot.endsAt} guessed={slot.endGuessed} />
+        <Stamp at={slot.startsAt} end={slot.endsAt === slot.startsAt ? undefined : slot.endsAt} guessed={slot.endGuessed} />
         <Text style={styles.stage}>{slot.stage}</Text>
       </View>
       <Text style={s.title}>{slot.artist}</Text>

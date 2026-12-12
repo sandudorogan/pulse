@@ -193,8 +193,8 @@ Job type `segment_remux`.
 `POST /schedule/import` takes what the master app sends: `night` (a date) and `slots`. Each slot has `stage`, `artist`, `startsAt` and `endsAt` as clock times (`HH:MM`, as printed), and `endGuessed`.
 
 1. Check every slot: stage and artist are not empty, and both times parse. A slot that fails is left out and reported back.
-2. Turn the clock times into UTC ms, using the night's date in the Europe/Bucharest time zone. A time before 12:00 belongs to the next calendar day, so a set that starts at 01:00 stays in the same night.
-3. An end that is not after its start is rejected.
+2. Turn the clock times into UTC ms, using the night's date in the Europe/Bucharest time zone. Use the supplied `startDay` and `endDay` offsets from the night date (0–6). For older clients without offsets, times before noon belong to the next day.
+3. Reject non-increasing intervals. With an explicit start day, an empty end marks a start-only event. Store it with equal timestamps.
 4. In one transaction, delete that night's slots and insert the new ones.
 5. Answer with the number of stored and rejected slots, and send the schedule event to the panels.
 
@@ -405,8 +405,8 @@ On first launch the app creates a device id, runs clock sync and calls `POST /de
 6. Show the check screen. Send to Mac calls `POST /schedule/import`.
 
 - **Model:** a vision model from DeepInfra's list. The docs' own example is `Qwen/Qwen3-VL-235B-A22B-Instruct`. Keep the id in one constant, and check on the model's page that it supports JSON output.
-- **Schema:** `slots`, a list of objects with `stage`, `artist`, `startsAt`, `endsAt` and `endGuessed`. Times are `HH:MM` in 24-hour form.
-- **Instructions to the model:** read every stage and every act, copy names as printed, never invent an act, and leave out what cannot be read. When the program shows no end time, use the next start on the same stage and set `endGuessed`.
+- **Schema:** Each slot has a stage, title (`artist`), kind, and start and end times with calendar day offsets. Day 0 is the first date shown. Set the night in Settings to that date.
+- **Instructions to the model:** read every stage and every act, copy names as printed, never invent an act, and leave out what cannot be read. Return null for missing ends. Master estimates missing interval ends from the next event on the same stage and sets `endGuessed`. Milestones and open-ended events keep only their start.
 - **Why the check screen exists:** DeepInfra's docs warn that a model in JSON mode may fill in a value instead of saying it does not know. Rows with `endGuessed` are marked with a question mark.
 - **Token:** the account's API key never goes into the app or the repo. Create a scoped token in DeepInfra (a scoped JWT) limited to this one model, with a spending limit and an expiry of a few days. Type it into Settings. The app keeps it in `expo-secure-store`.
 
