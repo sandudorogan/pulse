@@ -63,7 +63,11 @@ export async function registerDevice(withToken: boolean): Promise<void> {
 export async function connect(): Promise<void> {
   try {
     await resyncClock();
-    await registerDevice(getState().joined);
+    const { joined, deviceId } = getState();
+    await registerDevice(joined);
+    // Joined is kept on the phone. A new server (or a wiped one) has never seen the join, and it only
+    // prompts joined devices, so repeat it on every connect. The server's join is idempotent.
+    if (joined) await api.join(deviceId);
     setState({ lastError: null });
   } catch (e) {
     setState({ lastError: errorText(e) });
