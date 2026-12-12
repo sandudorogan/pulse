@@ -44,6 +44,7 @@ export function Editor() {
   const [seek, setSeek] = useState<Seek | null>(null);
   const [sync, setSync] = useState(true);
   const [follow, setFollow] = useState<Follow | null>(null);
+  const [scrub, setScrub] = useState<Seek | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [help, setHelp] = useState(false);
@@ -300,10 +301,21 @@ export function Editor() {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <MasterMonitor segments={segments} seek={seek} follow={sync ? follow : null} now={now} onTime={setPlayhead} />
+          <MasterMonitor
+            segments={segments}
+            seek={seek}
+            follow={sync ? follow : null}
+            now={now}
+            onTime={setPlayhead}
+            onScrub={(time) => {
+              setPlayhead(time);
+              setScrub((s) => ({ time, id: (s?.id ?? 0) + 1 }));
+            }}
+          />
           <ClipMonitor
             clip={focusedClip}
             seek={seek}
+            scrub={sync ? scrub : null}
             sync={sync}
             covered={!focusedClip || playlistPosition(segments, focusedClip.recordedAt) !== null}
             onSync={setSync}

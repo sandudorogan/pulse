@@ -79,3 +79,14 @@ export function playlistPosition(segments: Segment[], time: number): number | nu
   }
   return null;
 }
+
+/** The moment shown `seconds` into the live playlist: the reverse of playlistPosition. */
+export function momentAt(segments: Segment[], seconds: number): number | null {
+  let before = 0;
+  for (const s of segments) {
+    if (seconds * 1000 < before + s.durationMs) return s.startedAt + seconds * 1000 - before;
+    before += s.durationMs;
+  }
+  const last = segments.at(-1);
+  return last ? last.startedAt + last.durationMs : null;
+}
