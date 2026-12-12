@@ -44,7 +44,9 @@ export function Editor() {
   const [nightChoice, setNight] = useState('');
   const [stage, setStage] = useState('');
   const [artist, setArtist] = useState('');
-  const [promptId, setPromptId] = useState('');
+  // /editor?trigger=<promptId>, from the master panel: open on that trigger's clips.
+  const opening = useRef(new URLSearchParams(location.search).get('trigger'));
+  const [promptId, setPromptId] = useState(opening.current ?? '');
   const [status, setStatus] = useState<ClipStatus | ''>('');
   const [timing, setTiming] = useState<'' | 'onTime' | 'late'>('');
   const [sort, setSort] = useState<Sort>('time');
@@ -135,6 +137,21 @@ export function Editor() {
   const footage = full && stretch ? within(windowOf([stretch])!, full) : null;
   const current = zoom === undefined ? footage : zoom;
   const view = full && current ? current : full;
+
+  // Opened for one trigger: its night, the library, zoomed to its clips, the feed at its zero.
+  useEffect(() => {
+    const id = opening.current;
+    if (!loaded || !id) return;
+    opening.current = null;
+    const prompt = prompts.find((p) => p.promptId === id);
+    if (!prompt) return;
+    setNight(eventNight(prompt.showAt));
+    setBin('library');
+    const own = clips.filter((c) => c.promptId === id).map((c) => ({ from: c.recordedAt, to: c.recordedAt + c.durationMs }));
+    setZoom(windowOf(own.length ? own : [{ from: prompt.showAt, to: prompt.showAt }]));
+    jump(prompt.showAt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
 
   // With no stage footage at all, the sample video becomes the master feed, once per visit.
   const sampled = useRef(false);

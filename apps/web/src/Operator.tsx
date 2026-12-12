@@ -176,6 +176,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** The editor, showing only the clips filmed for this trigger. */
+const editorFor = (promptId: string) => `/editor?trigger=${encodeURIComponent(promptId)}`;
+
 function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: number; enrolled: Device[] }) {
   const { counts, showAt } = prompt;
   const opened = prompt.deliveries.filter((d) => d.openedAt !== null).length;
@@ -189,10 +192,15 @@ function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: numb
 
   return (
     <section>
-      <h2 className={heading}>
-        Last prompt · {clock(showAt)} · {prompt.label}
-        {left > 0 && <span className="ml-3 text-accent">zero in {left} s</span>}
-      </h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className={heading.replace('mb-3 ', '')}>
+          Last prompt · {clock(showAt)} · {prompt.label}
+          {left > 0 && <span className="ml-3 text-accent">zero in {left} s</span>}
+        </h2>
+        <a className={`${control} text-sm font-bold`} href={editorFor(prompt.promptId)} title="Open the clips filmed for this trigger in the editor">
+          Open in editor →
+        </a>
+      </div>
       <div className="grid grid-cols-3 gap-3">
         {([['Notified', counts.sent], ['Opened', opened], ['Uploaded', counts.clips]] as const).map(([name, value]) => (
           <div key={name} className={`${card} p-4`}>
@@ -354,7 +362,7 @@ function History({ prompts }: { prompts: PromptDetail[] }) {
       <table className="w-full whitespace-nowrap text-left text-sm">
         <thead className="text-muted">
           <tr>
-            {['Zero', 'Kind', 'Label', 'Sent', 'In time', 'Clips', 'Kept', 'Rejected', 'Late clips'].map((h) => (
+            {['Zero', 'Kind', 'Label', 'Sent', 'In time', 'Clips', 'Kept', 'Rejected', 'Late clips', ''].map((h) => (
               <th key={h} className="py-1 pr-4 font-medium">{h}</th>
             ))}
           </tr>
@@ -371,6 +379,11 @@ function History({ prompts }: { prompts: PromptDetail[] }) {
               <td className="pr-4">{p.counts.kept}</td>
               <td className="pr-4">{p.counts.rejected}</td>
               <td className={`pr-4 ${p.counts.late ? 'text-warn' : ''}`}>{p.counts.late}</td>
+              <td className="text-right">
+                <a className="font-bold text-accent hover:underline" href={editorFor(p.promptId)} title="Open the clips filmed for this trigger in the editor">
+                  Open in editor →
+                </a>
+              </td>
             </tr>
           ))}
         </tbody>
