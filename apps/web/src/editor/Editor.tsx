@@ -310,6 +310,9 @@ export function Editor() {
             onScrub={(time) => {
               setPlayhead(time);
               setScrub((s) => ({ time, id: (s?.id ?? 0) + 1 }));
+              // The feed left the open clip's moment: close the clip, as with Sync it no longer matches.
+              const open = clips.find((c) => c.id === focused);
+              if (sync && open && (time < open.recordedAt || time > open.recordedAt + open.durationMs)) setFocused(null);
             }}
           />
           <ClipMonitor
