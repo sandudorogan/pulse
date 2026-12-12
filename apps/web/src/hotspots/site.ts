@@ -138,3 +138,52 @@ function toSegment([x, y]: readonly [number, number], [ax, ay]: Pt, [bx, by]: Pt
   const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
 }
+
+export interface Stand {
+  id: string;
+  name: string;
+  /** Who has the stand; null when it is still free for a sponsor. */
+  sponsor: string | null;
+  at: Pt;
+}
+
+/**
+ * Sponsor stands and other spots a brand could take: the named ones as on the official map,
+ * the rest placed where a stand would go. The next level down from a zone on the hotspot map.
+ */
+export const STANDS: Stand[] = [
+  { id: 'ursus-garden', name: 'Beer garden', sponsor: 'Ursus', at: [0.458, 0.345] },
+  { id: 'ursus-terrace', name: 'Bar terrace', sponsor: 'Ursus', at: [0.476, 0.378] },
+  { id: 'razna', name: 'Coaste afro', sponsor: 'Razna', at: [0.626, 0.402] },
+  { id: 'burger', name: 'Burger truck', sponsor: null, at: [0.652, 0.378] },
+  { id: 'water-food', name: 'Water point', sponsor: null, at: [0.648, 0.414] },
+  { id: 'prizes', name: 'Prize games', sponsor: null, at: [0.56, 0.262] },
+  { id: 'candy', name: 'Candy floss', sponsor: null, at: [0.582, 0.282] },
+  { id: 'museum-shop', name: 'Planet Museum shop', sponsor: null, at: [0.556, 0.622] },
+  { id: 'wheel-queue', name: 'Ferris wheel queue', sponsor: null, at: [0.472, 0.834] },
+  { id: 'photo', name: 'Photo booth', sponsor: null, at: [0.452, 0.862] },
+  { id: 'hammocks', name: 'Chill-out hammocks', sponsor: null, at: [0.664, 0.528] },
+  { id: 'charging', name: 'Phone charging', sponsor: null, at: [0.682, 0.556] },
+  { id: 'hype', name: 'Hype Play games', sponsor: 'Hype Play', at: [0.775, 0.708] },
+  { id: 'space-bar', name: 'Space Theatre bar', sponsor: null, at: [0.742, 0.515] },
+  { id: 'fool', name: 'Comedy tent bar', sponsor: null, at: [0.762, 0.628] },
+  { id: 'tattoo', name: 'Tattoo corner', sponsor: 'Soundwaves', at: [0.728, 0.6] },
+  { id: 'zipline', name: 'Zipline', sponsor: 'Lidl', at: [0.614, 0.575] },
+  { id: 'reptile', name: 'Reptile expo', sponsor: null, at: [0.514, 0.542] },
+  { id: 'lidl-booth', name: 'Lidl booth', sponsor: 'Lidl', at: [0.877, 0.4] },
+  { id: 'padel', name: 'Padel court', sponsor: 'Lidl', at: [0.868, 0.432] },
+  { id: 'beach-bar-n', name: 'Beach bar north', sponsor: null, at: [0.92, 0.3] },
+  { id: 'sunset', name: 'Sunset deck', sponsor: null, at: [0.926, 0.38] },
+  { id: 'beach-bar-s', name: 'Beach bar south', sponsor: null, at: [0.92, 0.66] },
+  { id: 'basketball', name: 'Basketball court', sponsor: 'BT', at: [0.916, 0.74] },
+  { id: 'showers', name: 'Camping showers', sponsor: null, at: [0.55, 0.14] },
+  { id: 'camp-shop', name: 'Camping shop', sponsor: null, at: [0.65, 0.14] },
+  { id: 'wristbands', name: 'Wristband desk', sponsor: null, at: [0.41, 0.205] },
+  { id: 'topup', name: 'Cashless top-up', sponsor: null, at: [0.428, 0.228] },
+  { id: 'beach-gate', name: 'Beach gate', sponsor: null, at: [0.845, 0.855] },
+  { id: 'merch', name: 'Merch tent', sponsor: null, at: [0.7, 0.45] },
+  { id: 'info', name: 'Info point', sponsor: null, at: [0.6, 0.47] },
+  { id: 'arena-bar', name: 'Arena bar', sponsor: null, at: [0.596, 0.765] },
+  { id: 'arena-merch', name: 'Arena merch', sponsor: null, at: [0.737, 0.765] },
+  { id: 'central-bar', name: 'Central Stage bar', sponsor: null, at: [0.752, 0.37] },
+];

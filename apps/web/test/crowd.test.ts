@@ -1,6 +1,6 @@
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { expect, test } from 'bun:test';
-import { AREAS, areaOf, filming, groups, hotspots, spotPeople, stageCrowds, stagePeople } from '../src/hotspots/crowd';
+import { AREAS, areaOf, byStand, filming, groups, hotspots, spotPeople, stageCrowds, stagePeople } from '../src/hotspots/crowd';
 import { inStageFront } from '../src/hotspots/site';
 
 const prompt = (promptId: string, createdAt: number, kind: 'key' | 'random' = 'random') =>
@@ -82,5 +82,15 @@ test('with the stages filtered out, no hotspot is in a stage crowd', () => {
   for (const h of hotspots(shown, 5, spots.length)) {
     expect(h.share).toBeLessThan(0.2);
     expect(groups(spotPeople(shown, h)).reduce((n, g) => n + g.count, 0)).toBe(h.people);
+  }
+});
+
+test('a zone counted by stand adds up to its people', () => {
+  const spots = filming([prompt('a', now, 'key'), prompt('b', now - 60_000)], [], from, now);
+  for (const h of hotspots(spots)) {
+    const people = spotPeople(spots, h);
+    const { stands, between } = byStand(people);
+    expect(stands.reduce((n, s) => n + s.people, 0) + between).toBe(h.people);
+    expect(stands[0]!.people).toBeGreaterThan(0);
   }
 });

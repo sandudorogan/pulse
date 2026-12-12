@@ -4,7 +4,7 @@
 // Clips filmed with Record now join it. The same
 // prompt always gives the same crowd, so the map holds still while it updates.
 import type { Clip, PromptDetail } from '@pulse/shared';
-import { inside, nearFront, nearStageFront, PLACES, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Place } from './site';
+import { inside, nearFront, nearStageFront, PLACES, STAGE_FRONTS, STANDS, view, VIEW_H, VIEW_W, type Place, type Stand } from './site';
 
 export type Spot = readonly [number, number];
 
@@ -283,4 +283,36 @@ export function areaOf(s: Spot): AreaId {
     }
   }
   return best && closest <= 2 ? AREA_OF_KIND[best.kind] : 'walks';
+}
+
+/** How far from a stand someone can be and still count for it, in drawing units. */
+export const STAND_REACH = 34;
+
+export interface StandCount {
+  stand: Stand;
+  at: Spot;
+  people: number;
+}
+
+/**
+ * The people given, each counted for the nearest stand within reach. With `between`, those near
+ * no stand, so the stands' counts and `between` add up to everyone given.
+ */
+export function byStand(people: Spot[]): { stands: StandCount[]; between: number } {
+  const places = STANDS.map((stand) => ({ stand, at: view(stand.at) as Spot, people: 0 }));
+  let between = 0;
+  for (const s of people) {
+    let best: StandCount | null = null;
+    let closest = STAND_REACH;
+    for (const p of places) {
+      const d = Math.hypot(s[0] - p.at[0], s[1] - p.at[1]);
+      if (d <= closest) {
+        closest = d;
+        best = p;
+      }
+    }
+    if (best) best.people++;
+    else between++;
+  }
+  return { stands: places.sort((a, b) => b.people - a.people), between };
 }
