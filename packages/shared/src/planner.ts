@@ -56,8 +56,9 @@ function bellTime(next: () => number, start: number, end: number): number {
   const spread = (end - start) / 6;
   for (;;) {
     const normal = Math.sqrt(-2 * Math.log(1 - next())) * Math.cos(2 * Math.PI * next());
-    const time = Math.round((middle + normal * spread) / 60_000) * 60_000;
-    if (time >= start && time <= end) return time;
+    const time = middle + normal * spread;
+    // Whole minutes, without leaving a night that starts or ends between two.
+    if (time >= start && time <= end) return Math.min(end, Math.max(start, Math.round(time / 60_000) * 60_000));
   }
 }
 
