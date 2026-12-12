@@ -380,7 +380,7 @@ export function Editor() {
           <Pick label="Artist" value={artist} onChange={pickArtist}>
             <option value="">All</option>
             {nightSlots.filter((s) => !stage || s.stage === stage).map((s) => (
-              <option key={s.id} value={s.id}>{s.artist} · {hourMinute(s.startsAt)}</option>
+              <option key={s.id} value={s.id}>{s.artist} · {hourMinute(s.startsAt)}{s.endsAt > s.startsAt && `–${hourMinute(s.endsAt)}`}</option>
             ))}
           </Pick>
           <Pick label="Trigger" value={promptId} onChange={setPromptId}>
@@ -590,7 +590,7 @@ function Pick(props: { label: string; value: string; onChange: (value: string) =
     <label className={`${control} flex items-center gap-2 text-sm`}>
       {props.label}
       <select
-        className="max-w-48 bg-panel text-muted"
+        className="max-w-72 bg-panel text-muted"
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
       >
