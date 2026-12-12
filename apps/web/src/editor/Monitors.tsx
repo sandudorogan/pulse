@@ -56,6 +56,9 @@ export interface Follow {
 // Closer than this the feed is left alone: seeking on every tick would stutter.
 const DRIFT_SECONDS = 0.3;
 
+/** How far ahead the feed downloads. hls.js would otherwise fill up to 60 MB, minutes of footage. */
+const READ_AHEAD_SECONDS = 2 * SEGMENT_SECONDS;
+
 function Screen({ title, badge, note, children }: { title: string; badge?: ReactNode; note?: ReactNode; children: ReactNode }) {
   return (
     <figure className="relative min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
@@ -133,7 +136,12 @@ export function MasterMonitor(props: {
 
   useEffect(() => {
     if (!ready || !video.current) return;
-    const hls = new Hls({ startPosition: start.current, liveSyncDuration: SEGMENT_SECONDS });
+    const hls = new Hls({
+      startPosition: start.current,
+      liveSyncDuration: SEGMENT_SECONDS,
+      maxBufferLength: READ_AHEAD_SECONDS,
+      maxMaxBufferLength: READ_AHEAD_SECONDS,
+    });
     let retry: ReturnType<typeof setTimeout>;
     setWaiting(false);
     driven.current = start.current > 0;

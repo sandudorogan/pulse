@@ -2,7 +2,9 @@
 import { mkdirSync } from 'node:fs';
 import { rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { LATE_AFTER_SECONDS, SAMPLE_DEVICE_ID, type SampleVideo, type ScheduleImportResponse } from '@pulse/shared';
+import {
+  LATE_AFTER_SECONDS, SAMPLE_DEVICE_ID, SEGMENT_SECONDS, type SampleVideo, type ScheduleImportResponse, type Segment,
+} from '@pulse/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { ClipChecker } from './clipCheck';
@@ -72,6 +74,23 @@ async function form<T>(req: { formData(): Promise<FormData> }, schema: z.ZodType
   return { fields: fields.data, file } as const;
 }
 
+/** One byte range of a stored segment, fetched by the player on its own. */
+interface Piece {
+  seconds: number;
+  /** "length@offset", or null for the whole file. */
+  range: string | null;
+}
+
+function parseIndex(text: string): Piece[] {
+  const pieces: Piece[] = [];
+  let seconds = 0;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('#EXTINF:')) seconds = Number.parseFloat(line.slice('#EXTINF:'.length));
+    else if (line.startsWith('#EXT-X-BYTERANGE:')) pieces.push({ seconds, range: line.slice('#EXT-X-BYTERANGE:'.length) });
+  }
+  return pieces;
+}
+
 /** Writes beside the target first, so a half-written file is never served. */
 async function save(file: Blob, path: string) {
   const part = `${path}.${crypto.randomUUID()}.part`;
@@ -82,6 +101,25 @@ async function save(file: Blob, path: string) {
 export function createMedia(store: Store, hub: Hub, dataDir: string, checker: ClipChecker, webDir: string | null) {
   for (const folder of FOLDERS) mkdirSync(join(dataDir, folder), { recursive: true });
   const api = new Hono();
+
+  const segmentFile = (id: string, extension: 'ts' | 'm3u8') => join(dataDir, 'segments', `${id}.${extension}`);
+  const remux = (input: string, id: string) =>
+    toTransportStream(input, segmentFile(id, 'ts'), segmentFile(id, 'm3u8'), SEGMENT_SECONDS);
+
+  const pieces = new Map<string, Piece[]>();
+  /** A recording in HLS pieces of about SEGMENT_SECONDS, so the player never waits for a whole long file.
+   * They add up to the probed length the editor's timeline uses. Segments stored before indexing are one piece. */
+  async function piecesOf(segment: Segment): Promise<Piece[]> {
+    const known = pieces.get(segment.id);
+    if (known) return known;
+    const index = Bun.file(segmentFile(segment.id, 'm3u8'));
+    const total = segment.durationMs / 1000;
+    const found = (await index.exists()) ? parseIndex(await index.text()) : [];
+    const list = found.length ? found : [{ seconds: total, range: null }];
+    list.at(-1)!.seconds = total - list.slice(0, -1).reduce((sum, p) => sum + p.seconds, 0);
+    pieces.set(segment.id, list);
+    return list;
+  }
 
   const sample = webDir ? join(webDir, SAMPLE_FILE) : null;
   let sampleMs: number | undefined;
@@ -160,7 +198,7 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
       await rm(raw, { force: true });
       return c.json({ error: 'not a readable video' }, 422);
     }
-    if (!(await toTransportStream(raw, join(dataDir, 'segments', `${id}.ts`)))) {
+    if (!(await remux(raw, id))) {
       await rm(raw, { force: true });
       return c.json({ error: 'could not process recording' }, 500);
     }
@@ -194,7 +232,7 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
       );
     }
     const id = crypto.randomUUID();
-    if (!(await toTransportStream(sample, join(dataDir, 'segments', `${id}.ts`)))) {
+    if (!(await remux(sample, id))) {
       return c.json({ error: 'the sample video could not be read' }, 500);
     }
     const hasThumb = await thumbnail(sample, join(dataDir, 'thumbs', `${id}.jpg`), 0, 160);
@@ -210,17 +248,21 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
     return c.json(segment, 201);
   });
 
-  api.get('/master/live.m3u8', (c) => {
+  api.get('/master/live.m3u8', async (c) => {
     const segments = store.listSegments();
-    const longest = Math.max(7, ...segments.map((s) => Math.ceil(s.durationMs / 1000)));
+    const cut = await Promise.all(segments.map(piecesOf));
+    const longest = Math.max(7, ...cut.flat().map((p) => Math.ceil(p.seconds)));
     const lines = [
-      '#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${longest}`,
+      '#EXTM3U', '#EXT-X-VERSION:4', `#EXT-X-TARGETDURATION:${longest}`,
       '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:EVENT',
-      ...segments.flatMap((s) => [
+      ...segments.flatMap((s, i) => [
         '#EXT-X-DISCONTINUITY',
         `#EXT-X-PROGRAM-DATE-TIME:${new Date(s.startedAt).toISOString()}`,
-        `#EXTINF:${(s.durationMs / 1000).toFixed(3)},`,
-        s.fileUrl,
+        ...cut[i]!.flatMap((p) => [
+          `#EXTINF:${p.seconds.toFixed(3)},`,
+          ...(p.range ? [`#EXT-X-BYTERANGE:${p.range}`] : []),
+          s.fileUrl,
+        ]),
       ]),
     ];
     return c.body(`${lines.join('\n')}\n`, 200, {

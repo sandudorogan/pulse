@@ -130,10 +130,36 @@ describe('master feed', () => {
     expect(ts[0]).toBe(0x47); // MPEG-TS sync byte
   });
 
+  test('lists a long recording as pieces the player fetches one at a time', async () => {
+    const path = join(dir, 'long.mov');
+    Bun.spawnSync([
+      'ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=30:duration=20',
+      '-c:v', 'libx264', '-g', '30', '-pix_fmt', 'yuv420p', path,
+    ]);
+    expect((await upload('/segments', segment(10), Bun.file(path))).status).toBe(201);
+    const long = (await get<Segment[]>('/segments')).find((s) => s.seq === 10)!;
+
+    const playlist = await (await fetch(url('/api/master/live.m3u8'), { headers })).text();
+    const block = playlist.slice(playlist.indexOf(`#EXT-X-PROGRAM-DATE-TIME:${new Date(long.startedAt).toISOString()}`));
+    const pieces = [...block.matchAll(/#EXTINF:([\d.]+),\n#EXT-X-BYTERANGE:(\d+)@(\d+)\n(\S+)/g)];
+    expect(pieces.length).toBeGreaterThanOrEqual(3);
+    expect(pieces.every((p) => p[4] === long.fileUrl)).toBe(true);
+    const seconds = pieces.reduce((sum, p) => sum + Number(p[1]), 0);
+    expect(Math.abs(seconds - long.durationMs / 1000)).toBeLessThan(0.01);
+    expect(playlist).toMatch(/#EXT-X-TARGETDURATION:7\n/);
+
+    const [, , length, offset] = pieces[1]!;
+    const part = await fetch(url(long.fileUrl), {
+      headers: { ...headers, range: `bytes=${offset}-${Number(offset) + Number(length) - 1}` },
+    });
+    expect(part.status).toBe(206);
+    expect(new Uint8Array(await part.arrayBuffer())[0]).toBe(0x47);
+  });
+
   test('accepts only a master phone and a readable video', async () => {
     expect((await upload('/segments', segment(3, 'a'))).status).toBe(403);
     expect((await upload('/segments', segment(4), new Blob(['not a video']))).status).toBe(422);
-    expect(await get<Segment[]>('/segments')).toHaveLength(2);
+    expect(await get<Segment[]>('/segments')).toHaveLength(3);
   });
 });
 
