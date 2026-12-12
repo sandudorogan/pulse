@@ -86,7 +86,7 @@ export function Operator() {
           stages={stages}
           targets={targets.map((d) => d.id)}
           everyone={targets.length === enrolled.length}
-          onFired={loadPrompts}
+          onFired={() => { setError(''); loadPrompts(); }}
           onError={fail}
         />
         <main className="min-w-0 flex-1 space-y-7 p-6">
