@@ -1,11 +1,13 @@
 // Where people film, for the sponsor team: a heat map of the site for the prompts fired in the
 // chosen time, with the stage fronts greyed out, and the busiest spots left to send a team to.
 // The map zooms like a map app: click a place to zoom in on it, scroll or pinch to zoom in and out
-// around the pointer, drag to move, + and − to zoom, Esc for the whole site.
+// around the pointer, drag to move, + and − to zoom, Esc for the whole site. Tapping a numbered
+// spot opens it: the map zooms in and shows its people in small groups, each with a count, adding
+// up to the spot's number. Positions are rough on purpose.
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { card, heading } from '../ui';
-import { filming, hotspots, HOTSPOT_RADIUS, type Hotspot, type Spot } from './crowd';
+import { filming, groups, hotspots, HOTSPOT_RADIUS, type Group, type Hotspot, type Spot } from './crowd';
 import { path, PLACES, SITE, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Pt } from './site';
 
 /** What part of the map shows: how far in, and the point (drawing units) at the middle. */
@@ -37,8 +39,19 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
   const spotsFound = useMemo(() => hotspots(spots), [spots]);
   const [mapView, setMapView] = useState<MapView>(WHOLE);
   const figure = useRef<HTMLElement>(null);
+  // The opened spot, kept by where it is: the list re-ranks as clips arrive, the place stays.
+  const [openAt, setOpenAt] = useState<Spot | null>(null);
+  const openIndex = openAt ? spotsFound.findIndex((h) => Math.hypot(h.at[0] - openAt[0], h.at[1] - openAt[1]) < HOTSPOT_RADIUS) : -1;
+  const opened = openIndex >= 0 ? spotsFound[openIndex]! : null;
+  const openGroups = useMemo(() => (opened ? groups(spots, opened) : []), [spots, opened]);
+  const changeView = (next: MapView) => {
+    setMapView(next);
+    // Zoomed back out, the spot closes.
+    if (next.scale < 2) setOpenAt(null);
+  };
   const zoomTo = (h: Hotspot) => {
-    setMapView(clampView({ scale: 3, x: h.at[0], y: h.at[1] }));
+    setOpenAt(h.at);
+    setMapView(clampView({ scale: 3.5, x: h.at[0], y: h.at[1] }));
     figure.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
@@ -50,7 +63,18 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
       </p>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <SiteMap ref={figure} spots={spots} hotspots={spotsFound} empty={!prompts.length && !spots.length} words={words} mapView={mapView} onView={setMapView} />
+        <SiteMap
+          ref={figure}
+          spots={spots}
+          hotspots={spotsFound}
+          empty={!prompts.length && !spots.length}
+          words={words}
+          mapView={mapView}
+          onView={changeView}
+          opened={openIndex}
+          openGroups={openGroups}
+          onOpen={(i) => zoomTo(spotsFound[i]!)}
+        />
         <aside aria-label="Hotspots">
           <h3 className="mb-2 text-sm font-bold">Best spots for an activation</h3>
           {spotsFound.length ? (
@@ -61,7 +85,8 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
                     type="button"
                     onClick={() => zoomTo(h)}
                     title="Zoom the map to this spot"
-                    className="flex w-full items-center gap-3 rounded-xl border border-line bg-base px-3 py-2 text-left hover:border-accent"
+                    aria-pressed={i === openIndex}
+                    className={`flex w-full items-center gap-3 rounded-xl border bg-base px-3 py-2 text-left hover:border-accent ${i === openIndex ? 'border-accent' : 'border-line'}`}
                   >
                     <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent text-sm font-black text-base">{i + 1}</span>
                     <span className="min-w-0 flex-1">
@@ -94,10 +119,14 @@ interface SiteMapProps {
   words: string;
   mapView: MapView;
   onView: (next: MapView) => void;
+  /** The index of the opened spot, or -1. */
+  opened: number;
+  openGroups: Group[];
+  onOpen: (index: number) => void;
   ref: React.RefObject<HTMLElement | null>;
 }
 
-function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }: SiteMapProps) {
+function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened, openGroups, onOpen, ref }: SiteMapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (canvas.current) paintHeat(canvas.current, spots);
@@ -167,6 +196,8 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }:
     drag.current = null;
     setDragging(false);
     if (!d || d.moved) return;
+    const pin = (e.target as Element).closest('[data-spot]');
+    if (pin) return onOpen(Number(pin.getAttribute('data-spot')));
     const at = toMap(e, mapView);
     onView(clampView({ scale: mapView.scale * 2, x: at.x, y: at.y }));
   }
@@ -220,18 +251,37 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }:
               </text>
             );
           })}
-          {found.map((h, i) => (
-            <g key={i}>
-              <circle cx={h.at[0]} cy={h.at[1]} r={HOTSPOT_RADIUS} fill="none" stroke="#ffa0d1" strokeWidth="1.5" strokeDasharray="5 4" />
-              <circle cx={h.at[0]} cy={h.at[1]} r="13" fill="#ffa0d1" stroke="#000" strokeWidth="2" />
-              <text x={h.at[0]} y={h.at[1] + 5} textAnchor="middle" className="fill-black text-[14px] font-black">{i + 1}</text>
-              {scale > 1.5 && (
-                <text x={h.at[0]} y={h.at[1] + 30} textAnchor="middle" className="fill-white text-[9px] font-bold">
-                  {h.people.toLocaleString('en-US')} filming
-                </text>
-              )}
-            </g>
-          ))}
+          {found.map((h, i) =>
+            i === opened ? (
+              <g key={i}>
+                <circle cx={h.at[0]} cy={h.at[1]} r={HOTSPOT_RADIUS} fill="#ffa0d1" fillOpacity="0.06" stroke="#ffa0d1" strokeWidth="0.6" strokeDasharray="2.5 2" />
+                {openGroups.map((g) => {
+                  const r = 3 + Math.sqrt(g.count) * 1.1;
+                  return (
+                    <g key={`${g.at[0]}-${g.at[1]}`}>
+                      <title>{`About ${g.count} ${g.count === 1 ? 'person' : 'people'} filming here`}</title>
+                      <circle cx={g.at[0]} cy={g.at[1]} r={r} fill="#ffa0d1" fillOpacity="0.9" stroke="#000" strokeWidth="0.5" />
+                      <text x={g.at[0]} y={g.at[1] + r * 0.32} textAnchor="middle" className="fill-black font-black" style={{ fontSize: Math.max(3.2, r * 0.9) }}>
+                        {g.count}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            ) : (
+              <g key={i} data-spot={i} className="cursor-pointer">
+                <title>{`Spot ${i + 1}: ${h.people} filming. Click to open.`}</title>
+                <circle cx={h.at[0]} cy={h.at[1]} r={HOTSPOT_RADIUS} fill="none" stroke="#ffa0d1" strokeWidth="1.5" strokeDasharray="5 4" />
+                <circle cx={h.at[0]} cy={h.at[1]} r="13" fill="#ffa0d1" stroke="#000" strokeWidth="2" />
+                <text x={h.at[0]} y={h.at[1] + 5} textAnchor="middle" className="fill-black text-[14px] font-black">{i + 1}</text>
+                {scale > 1.5 && (
+                  <text x={h.at[0]} y={h.at[1] + 30} textAnchor="middle" className="fill-white text-[9px] font-bold">
+                    {h.people.toLocaleString('en-US')} filming
+                  </text>
+                )}
+              </g>
+            ),
+          )}
         </svg>
       </div>
       <div className="absolute right-3 top-3 flex flex-col gap-2">
@@ -246,6 +296,19 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }:
         >
           ← Whole site
         </button>
+      )}
+      {opened >= 0 && found[opened] && (
+        <div className="pointer-events-none absolute bottom-12 left-3 max-w-[calc(100%-1.5rem)] rounded-2xl border border-accent bg-panel/95 px-4 py-3 text-sm shadow-lg">
+          <p className="font-bold">
+            <span className="mr-2 inline-grid size-6 place-items-center rounded-full bg-accent text-xs font-black text-base">{opened + 1}</span>
+            Near {found[opened].near.name}
+          </p>
+          <p className="mt-1 tabular-nums text-muted">
+            <b className="text-ink">{found[opened].people.toLocaleString('en-US')}</b> people filmed here, in {openGroups.length} groups
+            ({openGroups.slice(0, 4).map((g) => g.count).join(' + ')}{openGroups.length > 4 ? ' + …' : ''}).
+          </p>
+          <p className="mt-1 text-xs text-muted">Each bubble is a rough position, not anyone's exact place.</p>
+        </div>
       )}
       {empty && (
         <p className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full border border-line bg-panel px-4 py-1.5 text-sm text-muted">

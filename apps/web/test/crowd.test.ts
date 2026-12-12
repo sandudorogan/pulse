@@ -1,6 +1,6 @@
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { expect, test } from 'bun:test';
-import { filming, hotspots } from '../src/hotspots/crowd';
+import { filming, groups, hotspots } from '../src/hotspots/crowd';
 import { inStageFront } from '../src/hotspots/site';
 
 const prompt = (promptId: string, createdAt: number, kind: 'key' | 'random' = 'random') =>
@@ -45,4 +45,14 @@ test('hotspots stay off the stage fronts and come busiest first', () => {
 
 test('no crowd, no hotspots', () => {
   expect(hotspots([])).toEqual([]);
+});
+
+test('an opened hotspot splits into groups that add up to its people', () => {
+  const spots = filming([prompt('a', now, 'key'), prompt('b', now - 60_000)], [], from, now);
+  for (const h of hotspots(spots)) {
+    const list = groups(spots, h);
+    expect(list.reduce((n, g) => n + g.count, 0)).toBe(h.people);
+    expect(list.length).toBeGreaterThan(1);
+    for (let i = 1; i < list.length; i++) expect(list[i]!.count).toBeLessThanOrEqual(list[i - 1]!.count);
+  }
 });

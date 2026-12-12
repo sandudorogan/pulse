@@ -157,3 +157,31 @@ function nearest([x, y]: Spot): Place {
   }
   return best;
 }
+
+export interface Group {
+  /** Middle of the group, rounded: positions are rough, not anyone's exact place. */
+  at: Spot;
+  count: number;
+}
+/** How close people stand to count as one group when a hotspot is opened, in drawing units. */
+export const GROUP_SIZE = 26;
+
+/**
+ * The people a hotspot counted, in small groups of about GROUP_SIZE across, biggest first.
+ * The counts add up to the hotspot's `people`, because the same people are taken.
+ */
+export function groups(spots: Spot[], spot: Hotspot): Group[] {
+  const cells = new Map<string, { x: number; y: number; count: number }>();
+  for (const s of spots) {
+    if (inStageFront(s) || Math.hypot(s[0] - spot.at[0], s[1] - spot.at[1]) > HOTSPOT_RADIUS) continue;
+    const id = `${Math.floor(s[0] / GROUP_SIZE)}:${Math.floor(s[1] / GROUP_SIZE)}`;
+    const cell = cells.get(id) ?? { x: 0, y: 0, count: 0 };
+    cell.x += s[0];
+    cell.y += s[1];
+    cell.count++;
+    cells.set(id, cell);
+  }
+  return [...cells.values()]
+    .map((c) => ({ at: [Math.round(c.x / c.count), Math.round(c.y / c.count)] as Spot, count: c.count }))
+    .sort((a, b) => b.count - a.count);
+}
