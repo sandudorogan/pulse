@@ -1,5 +1,5 @@
 diff --git a/android/src/main/java/expo/modules/camera/ExpoCameraView.kt b/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
-index a676d64..94c0255 100644
+index a676d64e853b96fc838ea27165cf265929df91a1..94c025578ac3ca3d2a8633c7a837614774c76e73 100644
 --- a/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
 +++ b/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
 @@ -125,6 +125,11 @@ class ExpoCameraView(
@@ -65,40 +65,84 @@ index a676d64..94c0255 100644
      cameraProvider?.unbindAll()
      releaseBarcodeAnalyzer()
 diff --git a/build/Camera.types.d.ts b/build/Camera.types.d.ts
-index 0be9079..788ccaa 100644
+index 0be9079729dcb4b2f4f8cc179b1e8a9aba77ae47..788ccaa637c725a8971efdc419257aadc2faeae5 100644
 --- a/build/Camera.types.d.ts
 +++ b/build/Camera.types.d.ts
-@@ -18,3 +18,3 @@ export type FlashMode = 'off' | 'on' | 'auto' | 'screen';
+@@ -16,7 +16,7 @@ export type CameraType = 'front' | 'back';
+  */
+ export type FlashMode = 'off' | 'on' | 'auto' | 'screen';
  export type ImageType = 'png' | 'jpg';
 -export type CameraMode = 'picture' | 'video';
 +export type CameraMode = 'picture' | 'video' | 'persistentVideo';
  export type CameraRatio = '4:3' | '16:9' | '1:1';
+ /**
+  * This option specifies the mode of focus on the device.
 diff --git a/ios/CameraViewModule.swift b/ios/CameraViewModule.swift
+index 51baba655952d7fd07607bd08e96b0027734da80..268dd5eb386991db05c23c2dd99a2471f5eaf9a6 100644
 --- a/ios/CameraViewModule.swift
 +++ b/ios/CameraViewModule.swift
-@@ -42,3 +42,5 @@
+@@ -39,6 +39,8 @@ public final class CameraViewModule: Module, ScannerResultHandler {
+       return VNDocumentCameraViewController.isSupported
+     }
+ 
 +    Property("persistentVideoAvailable") { true }
 +
      Property("toggleRecordingAsyncAvailable") {
        if #available(iOS 18.0, *) { true } else { false }
      }
 diff --git a/ios/Current/CameraEnums.swift b/ios/Current/CameraEnums.swift
-index 702fafa..8014209 100644
+index 702fafabd0b441b8aebd9f0e89c8e886c8642b68..8014209dd4debb081499ebaca099a39a24459186 100644
 --- a/ios/Current/CameraEnums.swift
 +++ b/ios/Current/CameraEnums.swift
-@@ -38,2 +38,3 @@ enum CameraMode: String, Enumerable {
+@@ -36,6 +36,7 @@ enum FlashMode: String, Enumerable {
+ enum CameraMode: String, Enumerable {
+   case picture
    case video
 +  case persistentVideo
  }
+ 
+ enum FocusMode: String, Enumerable {
 diff --git a/ios/Current/CameraSessionManager.swift b/ios/Current/CameraSessionManager.swift
-index 9ac259a..983736a 100644
+index 9ac259afa1a6136e94883dfb8fd5624034aaa9aa..2f97ff2cd2d813588b4502418ff296ecb6f566d3 100644
 --- a/ios/Current/CameraSessionManager.swift
 +++ b/ios/Current/CameraSessionManager.swift
-@@ -35,2 +35,3 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+@@ -33,9 +33,24 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+   private var captureDeviceInput: AVCaptureDeviceInput?
+   private var minZoomFactor: CGFloat = 1.0
    private var photoOutput: AVCapturePhotoOutput?
 +  let persistent = PersistentRecording()
    private var videoFileOutput: AVCaptureMovieFileOutput?
-@@ -126,4 +127,6 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+   private var runtimeErrorTask: Task<Void, Never>?
+ 
++  // Pulse: two sessions running in one app leave the camera daemon unable to take its streams
++  // back, and the camera stays black in every app until a restart. Only one runs at a time;
++  // all views share one session queue, so the stop always lands before the next start.
++  nonisolated(unsafe) private static weak var running: CameraSessionManager?
++
++  func startRunningAlone() {
++    if let other = Self.running, other !== self, other.session.isRunning {
++      other.persistent.stop()
++      other.session.stopRunning()
++    }
++    Self.running = self
++    session.startRunning()
++  }
++
+   init(delegate: CameraSessionManagerDelegate) {
+     self.delegate = delegate
+     super.init()
+@@ -111,7 +126,7 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+     }
+     if delegate.active {
+       if hasAvailableCameraDevice && !self.session.isRunning {
+-        self.session.startRunning()
++        self.startRunningAlone()
+       }
+     } else {
+       self.session.stopRunning()
+@@ -124,8 +139,10 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+     }
+     self.session.beginConfiguration()
      defer { self.session.commitConfiguration() }
 -    if delegate.mode == .video {
 -      if self.videoFileOutput == nil {
@@ -107,36 +151,95 @@ index 9ac259a..983736a 100644
 +        persistent.attach(to: session, queue: delegate.sessionQueue)
 +      } else if self.videoFileOutput == nil {
          self.setupMovieFileCapture(withSessionConfiguration: false)
-@@ -167,2 +170,2 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+       }
+       self.updateSessionAudioIsMuted(withSessionConfiguration: false)
+@@ -164,7 +181,7 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+       }
+     }
+ 
 -    if !delegate.isMuted && delegate.mode == .video {
 +    if !delegate.isMuted && delegate.mode != .picture {
        if let audioCapturedevice = AVCaptureDevice.default(for: .audio) {
-@@ -277,2 +280,3 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+         do {
+           let audioDeviceInput = try AVCaptureDeviceInput(device: audioCapturedevice)
+@@ -275,6 +292,7 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+   }
+ 
    func stopSession() {
 +    persistent.stop()
      runtimeErrorTask?.cancel()
-@@ -357,2 +361,3 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+     runtimeErrorTask = nil
+ 
+@@ -312,7 +330,7 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+       for await error in errors where error.code == .mediaServicesWereReset {
+         delegate.sessionQueue.async {
+           if !self.session.isRunning {
+-            self.session.startRunning()
++            self.startRunningAlone()
+           }
+           self.updateSessionAudioIsMuted()
+         }
+@@ -355,6 +373,7 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+     session.beginConfiguration()
+     defer {
        session.commitConfiguration()
 +      persistent.orientVideo()
        delegate.emitAvailableLenses()
-@@ -423,2 +428,2 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+       delegate.configurePreviewRotation()
+     }
+@@ -420,7 +439,7 @@ class CameraSessionManager: NSObject, DeviceDiscoveryDelegate {
+       self.photoOutput = photoOutput
+     }
+ 
 -    let preset = delegate.mode == .video
 +    let preset = delegate.mode != .picture
      ? delegate.videoQuality.toPreset()
+     : delegate.pictureSize.toCapturePreset()
+     updateSessionPreset(preset: preset, withSessionConfiguration: false)
 diff --git a/ios/Current/CameraView.swift b/ios/Current/CameraView.swift
-index 4fcefea..6f188ef 100644
+index 4fcefeaf556e8a411b0f20112249b9c5a4ad862e..22c90b7268f084849548ac3193c3b6be1bec2aa2 100644
 --- a/ios/Current/CameraView.swift
 +++ b/ios/Current/CameraView.swift
-@@ -53,3 +53,3 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+@@ -4,7 +4,9 @@ import CoreMotion
+ 
+ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, CameraEvent,
+   CameraSessionManagerDelegate, CameraPhotoCaptureDelegate, CameraVideoRecordingDelegate {
+-  public var sessionQueue = DispatchQueue(label: "captureSessionQueue")
++  // Pulse: one queue for every camera view, see CameraSessionManager.startRunningAlone.
++  private static let sharedSessionQueue = DispatchQueue(label: "captureSessionQueue")
++  public var sessionQueue = CameraView.sharedSessionQueue
+   // Needed to satisfy EXCameraInterface
+   // swiftlint:disable implicitly_unwrapped_optional
+   public var session: AVCaptureSession!
+@@ -51,7 +53,7 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+   var videoQuality: VideoQuality = .video1080p {
+     didSet {
        sessionQueue.async {
 -        if self.mode == .video {
 +        if self.mode != .picture {
            self.sessionManager.updateSessionPreset(preset: self.videoQuality.toPreset())
-@@ -228,2 +228,3 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+         }
+       }
+@@ -212,7 +214,7 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+       }
+       if !session.isRunning && isSessionPaused {
+         isSessionPaused = false
+-        session.startRunning()
++        sessionManager.startRunningAlone()
+         if torchEnabled {
+           sessionManager.enableTorch()
+         }
+@@ -226,6 +228,7 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+         return
+       }
        if session.isRunning && !isSessionPaused {
 +        sessionManager.persistent.stop()
          isSessionPaused = true
-@@ -311,2 +312,8 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+         session.stopRunning()
+       }
+@@ -309,6 +312,12 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+   }
+ 
    func record(options: CameraRecordingOptions, promise: Promise) async {
 +    if mode == .persistentVideo {
 +      sessionQueue.async {
@@ -145,16 +248,22 @@ index 4fcefea..6f188ef 100644
 +      return
 +    }
      guard let videoFileOutput = sessionManager.currentVideoFileOutput else {
-@@ -358,2 +365,6 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+       promise.reject(CameraOutputNotReadyException())
+       return
+@@ -356,6 +365,10 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+   }
+ 
    func stopRecording() {
 +    if mode == .persistentVideo {
 +      sessionQueue.async { self.sessionManager.persistent.stop() }
 +      return
 +    }
      videoRecording.stopRecording(videoFileOutput: sessionManager.currentVideoFileOutput)
+   }
+ 
 diff --git a/ios/Current/PersistentRecording.swift b/ios/Current/PersistentRecording.swift
 new file mode 100644
-index 0000000..7c705c1
+index 0000000000000000000000000000000000000000..7c705c13ad1c61970fccf999031b0bf1905a4fa0
 --- /dev/null
 +++ b/ios/Current/PersistentRecording.swift
 @@ -0,0 +1,114 @@
@@ -273,9 +382,15 @@ index 0000000..7c705c1
 +  }
 +}
 diff --git a/src/Camera.types.ts b/src/Camera.types.ts
-index 0345aec..9364422 100644
+index 0345aec1806325d3fa760079146bec838780c122..93644223aab1e10d6d474f2ec988b58142c9e294 100644
 --- a/src/Camera.types.ts
 +++ b/src/Camera.types.ts
-@@ -24 +24 @@ export type ImageType = 'png' | 'jpg';
+@@ -21,7 +21,7 @@ export type FlashMode = 'off' | 'on' | 'auto' | 'screen';
+ 
+ export type ImageType = 'png' | 'jpg';
+ 
 -export type CameraMode = 'picture' | 'video';
 +export type CameraMode = 'picture' | 'video' | 'persistentVideo';
+ 
+ export type CameraRatio = '4:3' | '16:9' | '1:1';
+ 
