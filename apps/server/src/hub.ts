@@ -42,6 +42,12 @@ export function createHub() {
       return true;
     },
 
+    toPhones(message: ServerToPhone): void {
+      const data = JSON.stringify(message);
+      for (const sockets of phones.values()) {
+        for (const socket of sockets.keys()) socket.send(data);
+      }
+    },
     addPanel(socket: Socket): void {
       panels.add(socket);
     },

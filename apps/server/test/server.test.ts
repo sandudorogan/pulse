@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
-  ActivePromptResponse, Device, PromptDetail, ServerToPanel, ServerToPhone, TimeResponse,
+  ActivePromptResponse, Device, PromptDetail, ScheduleResponse, ServerToPanel, ServerToPhone, TimeResponse,
 } from '@pulse/shared';
 import { startServer, type RunningServer } from '../src/server';
 
@@ -74,6 +74,20 @@ describe('auth', () => {
     });
     expect(opened).toBe(false);
   });
+});
+
+test('phones receive the current timetable when a schedule is imported', async () => {
+  await enroll('a');
+  const phone = await connect<ServerToPhone>('role=phone&deviceId=a');
+  const slot = { artist: 'Opener', stage: 'Main', startsAt: '19:00', endsAt: '20:00', endGuessed: false };
+  for (const night of ['2026-12-12', '2026-12-13']) {
+    await api('/schedule/import', { method: 'POST', body: { night, slots: [slot] } });
+  }
+  await until(() => phone.inbox.length === 2);
+  const slots = await (await api('/schedule')).json() as ScheduleResponse;
+  expect(slots).toHaveLength(2);
+  expect(phone.inbox[1]).toEqual({ type: 'schedule', slots });
+  phone.ws.close();
 });
 
 test('GET /time returns the server clock', async () => {

@@ -115,6 +115,7 @@ export type ScheduleResponse = ScheduleSlot[];
 // (the key travels as the "key" query parameter, since browsers cannot set
 // headers on a WebSocket)
 export type ServerToPhone =
+  | { type: 'schedule'; slots: ScheduleSlot[] }
   | { type: 'prompt'; prompt: PromptMessage }
   | { type: 'ping'; now: number };
 export type PhoneToServer = { type: 'pong' };

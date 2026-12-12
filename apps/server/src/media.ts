@@ -194,6 +194,7 @@ export function createMedia(store: Store, hub: Hub, dataDir: string, checker: Cl
     if (slots.length) {
       store.replaceNight(night, slots);
       hub.toPanels({ type: 'schedule', night });
+      hub.toPhones({ type: 'schedule', slots: store.listSchedule() });
     }
     return c.json({ stored: slots.length, rejected } satisfies ScheduleImportResponse);
   });

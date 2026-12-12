@@ -1,15 +1,18 @@
 // Connection to the server: clock sync, device record, WebSocket, prompts.
 import { AppState, Platform } from 'react-native';
+import { EventEmitter } from 'expo';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
-import type { PromptMessage, ServerToPhone } from '@pulse/shared';
+import type { PromptMessage, ScheduleSlot, ServerToPhone } from '@pulse/shared';
 import { ANDROID_CHANNEL_ID } from '@pulse/shared';
 import { PhoneSocket, PulseApi, serverNow, syncClock, withDeviceTimes } from '@pulse/app-kit';
 import { getState, setState } from './state';
 import { startSystemCountdown } from './countdown';
 
 export const api = new PulseApi(() => ({ baseUrl: getState().settings.serverUrl, key: getState().settings.key }));
+
+export const scheduleEvents = new EventEmitter<{ schedule: (slots: ScheduleSlot[]) => void }>();
 
 const socket = new PhoneSocket(
   () => ({ baseUrl: getState().settings.serverUrl, key: getState().settings.key }),
@@ -94,6 +97,7 @@ export async function ensureAndroidChannel(): Promise<void> {
 }
 
 function onSocketMessage(msg: ServerToPhone) {
+  if (msg.type === 'schedule') scheduleEvents.emit('schedule', msg.slots);
   if (msg.type === 'prompt') handlePrompt(msg.prompt, 'ws');
 }
 

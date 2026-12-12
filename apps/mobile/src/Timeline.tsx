@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { useIsFocused } from 'expo-router';
 import type { ScheduleSlot } from '@pulse/shared';
-import { api } from './session';
+import { api, scheduleEvents } from './session';
 import { useStore } from './state';
 import { readJsonArray, writeJson } from './storage';
 import { theme } from './theme';
@@ -22,13 +22,16 @@ function useSchedule() {
   useEffect(() => {
     if (!focused) return;
     let request = 0;
+    function update(list: ScheduleSlot[]) {
+      request++;
+      setSlots(list);
+      writeJson(FILE, list);
+    }
+    const events = scheduleEvents.addListener('schedule', update);
     async function refresh() {
       const current = ++request;
       const list = await api.schedule().catch(() => null);
-      if (list && current === request) {
-        setSlots(list);
-        writeJson(FILE, list);
-      }
+      if (list && current === request) update(list);
     }
     void refresh();
     const timer = setInterval(refresh, 60_000);
@@ -38,6 +41,7 @@ function useSchedule() {
     return () => {
       request++;
       clearInterval(timer);
+      events.remove();
       sub.remove();
     };
   }, [focused, serverUrl, key]);
@@ -70,37 +74,40 @@ export default function Timeline({ now, children }: { now: number; children: Rea
         </View>
       }
       renderItem={({ item, index }) => (
-        <View style={styles.row}>
-          <Text style={[s.dim, styles.time]}>{time(item.at)}</Text>
-          <View style={styles.track}>
-            <View style={[styles.line, index === 0 && { top: 10 }, index === rows.length - 1 && { height: 10 }]} />
-            <View style={[styles.marker, item.key === 'now' && styles.current]}>
-              <View style={[styles.dot, 'slot' in item && { backgroundColor: color.text }]} />
-            </View>
-          </View>
-          <View style={{ flex: 1 }}>
-            {'slot' in item ? <Slot slot={item.slot} active={item.at <= now && now < item.slot.endsAt} />
-              : 'clip' in item ? <Clip clip={item.clip} />
-              : <View style={s.row}>
-                  <Text style={[styles.title, { color: color.accent }]}>Now</Text>
-                  <View style={{ flex: 1, height: 1, backgroundColor: color.accent }} />
-                </View>}
-          </View>
+        <View>
+          {'slot' in item ? <Slot slot={item.slot} active={item.at <= now && now < item.slot.endsAt} />
+            : 'clip' in item ? <Clip clip={item.clip} />
+            : <View style={[s.row, { paddingLeft: space.gap }]}>
+                <Stamp at={now} />
+                <Text style={[styles.title, { color: color.accent }]}>Now</Text>
+                <View style={{ flex: 1, height: 1, backgroundColor: color.accent }} />
+              </View>}
+          {index < rows.length - 1 && <View style={styles.line} />}
         </View>
       )}
     />
   );
 }
 
+function Stamp({ at, end, guessed }: { at: number; end?: number; guessed?: boolean }) {
+  return (
+    <View style={styles.stamp}>
+      <View style={[styles.dot, end != null && { backgroundColor: color.text }]} />
+      <Text style={styles.time}>
+        {time(at)}{end != null && `–${time(end)}`}{guessed && ' ?'}
+      </Text>
+    </View>
+  );
+}
+
 function Slot({ slot, active }: { slot: ScheduleSlot; active: boolean }) {
   return (
-    <Card style={[{ padding: space.gap, gap: space.xs }, active && { borderColor: color.accent }]}>
-      <Text style={styles.overline}>{slot.stage}</Text>
-      <Text style={styles.title}>{slot.artist}</Text>
-      <Text style={s.dim}>
-        {time(slot.startsAt)}–{time(slot.endsAt)}
-        {slot.endGuessed && <Text style={{ color: color.gold }}> ?</Text>}
-      </Text>
+    <Card style={[styles.slot, active && { borderColor: color.accent }]}>
+      <View style={s.row}>
+        <Stamp at={slot.startsAt} end={slot.endsAt} guessed={slot.endGuessed} />
+        <Text style={styles.stage}>{slot.stage}</Text>
+      </View>
+      <Text style={s.title}>{slot.artist}</Text>
     </Card>
   );
 }
@@ -134,28 +141,29 @@ function Clip({ clip }: { clip: QueuedClip }) {
   return (
     <View style={styles.clip} accessible accessibilityLabel={`Video ${label}, ${seconds} seconds`}>
       {frame && <Image source={frame} style={StyleSheet.absoluteFill} />}
-      {!!label && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{label}</Text>}
-      <Text style={[styles.caption, styles.duration]}>{clip.late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
+      <Stamp at={clip.recordedAt} />
+      <View style={s.row}>
+        {!!label && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{label}</Text>}
+        <Text style={[styles.caption, styles.duration]}>{clip.late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: space.sm, paddingBottom: space.md },
-  time: { fontSize: font.caption, fontVariant: ['tabular-nums'], lineHeight: 20 },
-  track: { alignItems: 'center' },
-  line: { position: 'absolute', top: 0, bottom: -space.md, width: 2, backgroundColor: color.border },
-  marker: {
-    width: 20, height: 20, borderRadius: radius.pill, backgroundColor: color.bg,
-    alignItems: 'center', justifyContent: 'center',
+  line: { marginLeft: space.gap + space.sm + 5, height: space.md, width: 2, backgroundColor: color.border },
+  stamp: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start',
+    backgroundColor: color.scrim, borderRadius: radius.pill, paddingVertical: space.xs, paddingHorizontal: space.sm,
   },
-  current: { borderWidth: 2, borderColor: color.accent },
+  time: { fontSize: font.caption, fontVariant: ['tabular-nums'], color: color.text, opacity: 0.8 },
+  slot: { padding: space.gap, gap: space.sm },
+  stage: { flex: 1, textAlign: 'right', fontSize: font.small, color: color.textDim },
   dot: { width: 12, height: 12, borderRadius: radius.pill, backgroundColor: color.accent },
   title: { color: color.text, fontSize: font.body, fontWeight: '700' },
-  overline: { color: color.textDim, fontSize: font.caption, fontWeight: '700', textTransform: 'uppercase' },
   clip: {
     aspectRatio: 1.8, backgroundColor: color.surfaceHigh, borderRadius: radius.md, overflow: 'hidden',
-    flexDirection: 'row', alignItems: 'flex-end', padding: space.sm, gap: space.sm,
+    justifyContent: 'space-between', padding: space.gap,
   },
   caption: {
     backgroundColor: color.scrim, borderRadius: radius.sm, overflow: 'hidden',
