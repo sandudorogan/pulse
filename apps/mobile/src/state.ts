@@ -21,6 +21,8 @@ export interface Persisted {
   registered: boolean;
   /** Prompt ids this phone already filmed. */
   filmed: string[];
+  /** Prompt ids whose Prompt screen already opened by itself: it never opens on its own again. */
+  autoOpened: string[];
   lastPrompt: PromptMessage | null;
 }
 
@@ -49,12 +51,14 @@ const defaults: Persisted = {
   joined: false,
   registered: false,
   filmed: [],
+  autoOpened: [],
   lastPrompt: null,
 };
 
 function load(): AppState {
   const p = readJson<Persisted>(FILE, defaults);
   p.settings = { ...defaults.settings, ...p.settings };
+  p.autoOpened ??= [];
   if (!p.deviceId) p.deviceId = randomId();
   return { ...p, connected: false, lastError: null, bestRoundTripMs: null };
 }

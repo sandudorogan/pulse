@@ -83,7 +83,7 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
           </Card>
         ))}
         <Button title="Test countdown (15 s)" kind="ghost" onPress={testCountdown} />
-        <Button title="Forget joined state" kind="danger" onPress={() => setState({ joined: false, filmed: [], lastPrompt: null })} />
+        <Button title="Forget joined state" kind="danger" onPress={() => setState({ joined: false, filmed: [], autoOpened: [], lastPrompt: null })} />
       </ScrollView>
     </Sheet>
   );

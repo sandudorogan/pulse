@@ -121,6 +121,11 @@ export function handlePrompt(prompt: PromptMessage, via: 'ws' | 'active'): void 
     else if (via === 'ws' && !open) startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs), true);
     if (open) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
   }
+  // Open the Prompt screen by itself once per prompt. Every reconnect and every return to the app
+  // brings the prompt again; reopening it each time pushed the user to film over and over after they
+  // had left it. After the first time it waits on the Pulse card and in the notification.
+  if (s.autoOpened.includes(prompt.promptId)) return;
+  setState({ autoOpened: [...s.autoOpened.slice(-49), prompt.promptId] });
   openPrompt(prompt.promptId);
 }
 
