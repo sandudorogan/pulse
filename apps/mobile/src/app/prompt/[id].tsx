@@ -20,7 +20,7 @@ import { theme } from '../../theme';
 
 type Phase = 'loading' | 'countdown' | 'ready' | 'recording' | 'done' | 'saved' | 'expired' | 'filmed';
 
-const RING = 92;
+const RING = 48; // 84 pt ring plus room for the 6 pt arc
 const STROKE = 6;
 const CIRC = 2 * Math.PI * (RING - STROKE / 2);
 
@@ -39,6 +39,7 @@ export default function PromptScreen() {
   const [micPerm, requestMic] = useMicrophonePermissions();
   const camRef = useRef<CameraView>(null);
   const zeroBuzzed = useRef(false);
+  const [toast, setToast] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(!!stored);
 
   // Mark this screen open, ack "opened", and load the prompt if we came from a link.
@@ -101,6 +102,8 @@ export default function PromptScreen() {
       if (!res?.uri) return;
       if (durationMs < RECORD_MIN_SECONDS * 1000) {
         try { new File(res.uri).delete(); } catch { /* cache file */ }
+        setToast('Hold a bit longer');
+        setTimeout(() => setToast(null), 1500);
         return;
       }
       setResult('done');
@@ -131,8 +134,10 @@ export default function PromptScreen() {
   const secs = prompt ? Math.max(0, Math.ceil((prompt.showAt - now) / 1000)) : 0;
   const elapsed = recording ? Math.min(RECORD_MAX_SECONDS * 1000, Date.now() - recStart) : 0;
 
+  const holdable = phase === 'ready' || phase === 'recording';
   return (
-    <View style={s.screen}>
+    // Holding anywhere on the screen records (design spec 7.3).
+    <Pressable style={s.screen} onPressIn={startRecording} onPressOut={stopRecording} disabled={!holdable || !cameraReady}>
       {showCamera && (
         <CameraView
           ref={camRef}
@@ -144,7 +149,7 @@ export default function PromptScreen() {
           onCameraReady={() => setCameraReady(true)}
         />
       )}
-      {phase === 'countdown' && <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(11,11,18,0.78)' }]} />}
+      {phase === 'countdown' && <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.6)' }]} />}
 
       <SafeAreaView style={{ flex: 1 }}>
         <View style={[s.row, { justifyContent: 'space-between', padding: theme.space.md }]}>
@@ -167,16 +172,15 @@ export default function PromptScreen() {
           {phase === 'loading' && <Text style={s.dim}>Loading…</Text>}
           {phase === 'countdown' && (
             <>
-              <Text style={s.dim}>Get ready to film</Text>
-              <Text style={st.countdown}>{secs}</Text>
-              <Text style={s.body}>Point your camera at the stage</Text>
+              <Text style={[st.countdown, secs <= 1 && { color: theme.color.accent }]}>{secs}</Text>
+              <Text style={[s.body, { fontWeight: '700' }]}>Point at the stage.</Text>
             </>
           )}
           {phase === 'expired' && (
             <>
               <Text style={s.title}>This moment has passed</Text>
-              <Text style={s.dim}>Stay tuned, the next pulse is coming.</Text>
-              <Button title="Back" kind="ghost" onPress={() => router.back()} style={{ marginTop: theme.space.lg }} />
+              <Text style={s.dim}>Stay close. Another is coming.</Text>
+              <Button title="Back to home" kind="ghost" onPress={() => router.replace('/')} style={{ marginTop: theme.space.lg }} />
             </>
           )}
           {phase === 'filmed' && (
@@ -187,40 +191,37 @@ export default function PromptScreen() {
           )}
           {phase === 'saved' && (
             <>
-              <Text style={[s.hero, { color: theme.color.accent }]}>You are in the raffle</Text>
-              <Text style={s.body}>Your clip is uploading.</Text>
-              <Button title="My clips" onPress={() => router.replace('/clips')} style={{ marginTop: theme.space.lg, alignSelf: 'stretch' }} />
-              <Button title="Home" kind="ghost" onPress={() => router.replace('/')} style={{ marginTop: theme.space.sm, alignSelf: 'stretch' }} />
+              <Text style={[s.hero, { color: theme.color.accent }]}>✓</Text>
+              <Text style={s.title}>You're in the raffle</Text>
+              <Text style={s.dim}>Your clip is uploading.</Text>
+              <Button title="My clips →" onPress={() => router.replace('/clips')} style={{ marginTop: theme.space.lg, alignSelf: 'stretch' }} />
+              <Button title="Back to home" kind="ghost" onPress={() => router.replace('/')} style={{ marginTop: theme.space.sm, alignSelf: 'stretch' }} />
             </>
           )}
         </View>
 
         {(phase === 'ready' || phase === 'recording' || phase === 'done') && (
           <View style={st.bottom}>
-            {phase === 'ready' && <Text style={[s.body, { fontWeight: '800', marginBottom: theme.space.md }]}>Hold to film · 10 s</Text>}
+            {toast && <Text style={[st.recPill, st.recText, { marginBottom: theme.space.md }]}>{toast}</Text>}
+            {phase === 'ready' && <Text style={[s.body, { fontWeight: '800', marginBottom: theme.space.md }]}>Hold to film · 10 s max</Text>}
             <HoldTarget
               phase={phase}
               progress={elapsed / (RECORD_MAX_SECONDS * 1000)}
-              onPressIn={startRecording}
-              onPressOut={stopRecording}
-              disabled={!cameraReady}
             />
           </View>
         )}
       </SafeAreaView>
-    </View>
+    </Pressable>
   );
 }
 
-function HoldTarget({ phase, progress, onPressIn, onPressOut, disabled }: {
-  phase: Phase; progress: number; onPressIn: () => void; onPressOut: () => void; disabled: boolean;
-}) {
+function HoldTarget({ phase, progress }: { phase: Phase; progress: number }) {
   const pulse = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (phase !== 'ready') { pulse.setValue(1); return; }
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 1.12, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 1, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 1.08, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();
@@ -229,13 +230,13 @@ function HoldTarget({ phase, progress, onPressIn, onPressOut, disabled }: {
   const done = phase === 'done';
   const ringProgress = done ? 1 : progress;
   return (
-    <Pressable onPressIn={onPressIn} onPressOut={onPressOut} disabled={disabled || done} hitSlop={24}>
+    <View pointerEvents="none">
       <Animated.View style={{ width: RING * 2, height: RING * 2, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pulse }] }}>
         <Svg width={RING * 2} height={RING * 2} style={StyleSheet.absoluteFill}>
-          <Circle cx={RING} cy={RING} r={RING - STROKE / 2} stroke="rgba(255,255,255,0.35)" strokeWidth={STROKE} fill="none" />
+          <Circle cx={RING} cy={RING} r={RING - STROKE / 2} stroke="#FFFFFF" strokeWidth={STROKE} fill="none" />
           <Circle
             cx={RING} cy={RING} r={RING - STROKE / 2}
-            stroke={done ? theme.color.ok : theme.color.rec}
+            stroke={theme.color.accent}
             strokeWidth={STROKE} fill="none"
             strokeDasharray={`${CIRC} ${CIRC}`}
             strokeDashoffset={CIRC * (1 - ringProgress)}
@@ -244,10 +245,10 @@ function HoldTarget({ phase, progress, onPressIn, onPressOut, disabled }: {
           />
         </Svg>
         <View style={[st.inner, phase === 'recording' && st.innerRec, done && st.innerDone]}>
-          {done && <Text style={{ fontSize: 48, color: theme.color.accentText, fontWeight: '900' }}>✓</Text>}
+          {done && <Text style={{ fontSize: 30, color: theme.color.accentText, fontWeight: '900' }}>✓</Text>}
         </View>
       </Animated.View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -255,9 +256,9 @@ const st = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: theme.space.lg, gap: theme.space.sm },
   countdown: { color: theme.color.text, fontSize: theme.font.countdown, fontWeight: '900', fontVariant: ['tabular-nums'] },
   bottom: { alignItems: 'center', paddingBottom: theme.space.xl },
-  inner: { width: 132, height: 132, borderRadius: 66, backgroundColor: 'rgba(255,255,255,0.9)', alignItems: 'center', justifyContent: 'center' },
-  innerRec: { width: 76, height: 76, borderRadius: 18, backgroundColor: theme.color.rec },
-  innerDone: { backgroundColor: theme.color.ok },
+  inner: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.color.accent, alignItems: 'center', justifyContent: 'center' },
+  innerRec: { width: 34, height: 34, borderRadius: 8, backgroundColor: theme.color.accent },
+  innerDone: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.color.accent },
   recPill: { backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: theme.color.rec },
   recText: { color: theme.color.text, fontWeight: '800', fontVariant: ['tabular-nums'] },

@@ -41,24 +41,27 @@ export default function Home() {
 
         {!joined ? (
           <Card style={{ gap: theme.space.md, borderColor: theme.color.accent }}>
-            <Text style={s.title}>Join Festival Pulse</Text>
-            <Text style={s.body}>
-              A few times a night, every phone in the crowd films the same 10 seconds. Film it and you are in the raffle.
-            </Text>
-            <Button title="Join now" onPress={() => router.push('/join')} />
+            <Text style={s.title}>Festival Pulse</Text>
+            <Text style={s.body}>Film the moment. Win the night.</Text>
+            <Button title="Join now →" onPress={() => router.push('/join')} />
           </Card>
         ) : (
           <Card style={{ gap: theme.space.sm }}>
-            <Text style={s.title}>You are in</Text>
-            <Text style={s.dim}>Keep the app open. When the pulse comes, you have 10 seconds.</Text>
+            {promptOpen && (
+              <Pressable onPress={() => openPrompt(lastPrompt.promptId)} style={{ backgroundColor: theme.color.accent, borderRadius: theme.radius.md, padding: theme.space.md }}>
+                <Text style={[s.title, { color: theme.color.accentText }]}>Film now →</Text>
+                <Text style={{ color: theme.color.accentText }}>{lastPrompt.label}</Text>
+              </Pressable>
+            )}
+            <View style={s.row}><Dot on={connected} /><Text style={s.title}>You're in</Text></View>
+            <Text style={s.dim}>Keep your phone close.</Text>
             {lastPrompt && (
               <Text style={s.body}>
                 Last pulse: {lastPrompt.label}
                 {filmed.includes(lastPrompt.promptId) ? ' · filmed ✓' : ''}
               </Text>
             )}
-            {promptOpen && <Button title="Film now" onPress={() => openPrompt(lastPrompt.promptId)} />}
-            <Button title="My clips" kind="ghost" onPress={() => router.push('/clips')} />
+            <Button title="My clips →" kind="ghost" onPress={() => router.push('/clips')} />
           </Card>
         )}
 
