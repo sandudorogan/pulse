@@ -2,7 +2,7 @@
 
 How the Festival Pulse screens look. [tech-spec.md](tech-spec.md) says what they do; where behaviour is concerned, that page wins. This page replaces its "Look" notes and the mockup colours in `apps/web/src/style.css`.
 
-- **Status:** approved 12 Dec 2026. The screens are not restyled to it yet.
+- **Status:** approved 12 Dec 2026. The attendee app follows section 7.
 - **Pictures:** [design/mockups.html](design/mockups.html), static mockups of the main screens (open in a browser).
 - **Attendee app:** must pass for a screen of the official NIBIRU app.
 - **Web app and master app:** same colours, type and shapes, laid out as working tools.
