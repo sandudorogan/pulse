@@ -5,6 +5,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { serverNow } from '@pulse/app-kit';
 import JoinCard from '../JoinCard';
+import { FilmNowCard, NibiruEvents, NibiruHeader, NibiruTabBar, TAB_BAR_HEIGHT, YoureInCard } from '../NibiruChrome';
 import SettingsSheet from '../SettingsSheet';
 import Timeline from '../Timeline';
 import { openPrompt, RECORD_NOW } from '../session';
@@ -29,22 +30,21 @@ export default function Home() {
 
   return (
     <View style={s.screen}>
-      <View style={[s.row, styles.header, { paddingTop: top + theme.space.sm }]}>
-        <Text style={[s.hero, styles.logo]}>NIBIRU</Text>
-        <Pressable style={styles.settings} hitSlop={4} accessibilityRole="button" accessibilityLabel="Settings" onPress={() => setSettingsOpen(true)}>
-          <Text style={s.title}>⚙︎</Text>
-        </Pressable>
-      </View>
+      <NibiruHeader onProfile={() => setSettingsOpen(true)} />
       <Timeline now={now}>
+        {open ? (
+          <FilmNowCard minutesLeft={Math.ceil((open.expiresAt - now) / 60000)} onPress={() => openPrompt(open.promptId)} />
+        ) : joined ? <YoureInCard connected={connected} /> : null}
         <JoinCard />
         {lastError && !connected && <Text style={[s.dim, { color: theme.color.danger }]}>{lastError}</Text>}
+        <NibiruEvents />
       </Timeline>
       {joined && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={open ? 'Record open moment' : 'Record now'}
           onPress={() => openPrompt(open?.promptId ?? RECORD_NOW)}
-          style={({ pressed }) => [styles.record, { bottom: bottom + theme.space.md, opacity: pressed ? 0.8 : 1 }]}
+          style={({ pressed }) => [styles.record, { bottom: bottom + TAB_BAR_HEIGHT + theme.space.md, opacity: pressed ? 0.8 : 1 }]}
         >
           <Svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke={theme.color.accentText} strokeWidth={2} strokeLinejoin="round">
             <Rect x={2} y={5} width={14} height={14} rx={3} />
@@ -53,6 +53,7 @@ export default function Home() {
           {open && <Text style={styles.label}>Film now</Text>}
         </Pressable>
       )}
+      <NibiruTabBar />
       {settingsOpen && <SettingsSheet onClose={() => setSettingsOpen(false)} />}
     </View>
   );

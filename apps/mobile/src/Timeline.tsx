@@ -70,7 +70,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   return (
     <FlatList
       data={rows}
-      contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom + 96 }}
+      contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom + 176 }}
       ListHeaderComponent={
         <View style={{ gap: space.md, marginBottom: space.md }}>
           {children}
