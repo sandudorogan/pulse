@@ -42,7 +42,8 @@ export async function probe(input: string): Promise<{ hasVideo: boolean; seconds
 export async function blackAndBrightness(input: string): Promise<{ blackSeconds: number; brightness: number }> {
   const { stdout, stderr, code } = await output([
     'ffmpeg', '-v', 'info', '-nostats', '-i', input, '-an',
-    '-vf', 'blackdetect=d=0.1:pix_th=0.10,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-',
+    // 10-bit phone video would otherwise report brightness on a 0 to 1023 scale.
+    '-vf', 'format=yuv420p,blackdetect=d=0.1:pix_th=0.10,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-',
     '-f', 'null', '-',
   ]);
   const levels = [...stdout.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));

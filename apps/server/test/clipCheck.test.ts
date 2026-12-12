@@ -15,10 +15,10 @@ const fine: Verdict = {
   usable: true, offensive: false, reasons: [], description: 'Crowd under pink lights', tags: ['crowd'],
 };
 
-async function film(name: string, source: string): Promise<Blob> {
+async function film(name: string, source: string, pixels = 'yuv420p'): Promise<Blob> {
   const path = join(dir, `${name}.mp4`);
   const made = Bun.spawnSync([
-    'ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', source, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path,
+    'ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', source, '-c:v', 'libx264', '-pix_fmt', pixels, path,
   ]);
   if (made.exitCode !== 0) throw new Error('ffmpeg is needed for these tests');
   return new Blob([await Bun.file(path).arrayBuffer()]);
@@ -99,6 +99,12 @@ describe('clip check', () => {
     });
     expect((await clip()).brightness).toBeGreaterThan(30);
     expect(frames).toBe(3);
+  });
+
+  test('reads brightness on the same scale for 10-bit video', async () => {
+    const { prompt } = await boot(null);
+    await upload(prompt, await film('ten', 'testsrc=size=320x180:rate=30:duration=3,format=yuv420p10le', 'yuv420p10le'));
+    expect((await checked()).brightness).toBeLessThan(256);
   });
 
   test('rejects with reasons, and always says offensive', async () => {
