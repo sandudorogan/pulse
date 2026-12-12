@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
 import { EXPIRY_SECONDS, type PromptMessage } from '@pulse/shared';
 import { randomId, serverNow, withDeviceTimes } from '@pulse/app-kit';
 import { getState, setSettings, setState, useStore } from './state';
-import { reconnect, registerDevice, resyncClock } from './session';
+import { openPrompt, reconnect, registerDevice, resyncClock } from './session';
 import { startSystemCountdown } from './countdown';
 import { Button, Card, Dot, RoundButton, Sheet, s } from './ui';
 import { retryNow, useClips } from './uploads';
@@ -39,7 +38,7 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
     setState({ lastPrompt: p });
     startSystemCountdown(withDeviceTimes(p, getState().clockOffsetMs));
     onClose();
-    router.push({ pathname: '/prompt/[id]', params: { id: p.promptId } });
+    openPrompt(p.promptId);
   }
 
   return (

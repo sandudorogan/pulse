@@ -12,7 +12,7 @@ import {
 } from '@pulse/shared';
 import { randomId, serverNow } from '@pulse/app-kit';
 import { getState, markFilmed, useStore } from '../../state';
-import { ack, api, RECORD_NOW, setOpenPrompt } from '../../session';
+import { ack, api, closeOpenPrompt, RECORD_NOW, setOpenPrompt } from '../../session';
 import { endSystemCountdown } from '../../countdown';
 import { addClip } from '../../uploads';
 import { Icon } from '../../icons';
@@ -69,11 +69,12 @@ export default function PromptScreen() {
   // Mark this screen open, ack "opened", and load the prompt if we came from a link.
   useEffect(() => {
     if (alreadyFilmed) {
+      closeOpenPrompt(id);
       router.replace('/');
       return;
     }
     setOpenPrompt(id);
-    if (free) return () => setOpenPrompt(null);
+    if (free) return () => closeOpenPrompt(id);
     void ack(id, 'opened');
     if (!stored) {
       api.activePrompt(getState().deviceId)
@@ -87,7 +88,7 @@ export default function PromptScreen() {
         .catch(() => setFetched(null))
         .finally(() => setLoaded(true));
     }
-    return () => setOpenPrompt(null);
+    return () => closeOpenPrompt(id);
   }, [id, free, alreadyFilmed, stored]);
 
   // Leaving this screen, filmed or not, ends the Live Activity: a suspended iPhone app cannot end it later.

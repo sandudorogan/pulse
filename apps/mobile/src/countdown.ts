@@ -8,6 +8,7 @@ import { liveActivity as widgetsLiveActivity } from '../widgets';
 
 export interface LiveActivityImpl {
   start(prompt: PromptForDevice): void;
+  end(promptId: string): void;
   endAll(): void;
 }
 
@@ -28,9 +29,11 @@ export function startSystemCountdown(p: PromptForDevice): void {
   }
 }
 
-export function endSystemCountdown(promptId: string): void {
+/** Ends the countdown for this prompt, or every countdown when no prompt is given. */
+export function endSystemCountdown(promptId?: string): void {
   try {
-    if (Platform.OS === 'android') PulseCountdown?.cancel(promptId);
+    if (Platform.OS === 'android') PulseCountdown?.cancel(promptId ?? '');
+    else if (promptId) liveActivity?.end(promptId);
     else liveActivity?.endAll();
   } catch (e) {
     console.warn('endSystemCountdown failed', e);

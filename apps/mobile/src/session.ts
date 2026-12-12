@@ -24,9 +24,11 @@ const socket = new PhoneSocket(
   },
 );
 
-/** The prompt id the Prompt screen shows right now, so we do not push it twice. */
+/** The prompt id the Prompt screen shows right now, so we never stack two: each holds its own camera session. */
 let openPromptId: string | null = null;
-export function setOpenPrompt(id: string | null) { openPromptId = id; }
+export function setOpenPrompt(id: string) { openPromptId = id; }
+/** A Prompt screen leaving; a newer screen that replaced it keeps its claim. */
+export function closeOpenPrompt(id: string) { if (openPromptId === id) openPromptId = null; }
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -124,7 +126,11 @@ export const RECORD_NOW = 'now';
 
 export function openPrompt(promptId: string): void {
   if (openPromptId === promptId) return;
-  router.push({ pathname: '/prompt/[id]', params: { id: promptId } });
+  const href = { pathname: '/prompt/[id]', params: { id: promptId } } as const;
+  const replacing = openPromptId !== null;
+  openPromptId = promptId; // claim it now: a second prompt can arrive before the screen mounts
+  if (replacing) router.replace(href);
+  else router.push(href);
 }
 
 export async function ack(promptId: string, type: 'received' | 'opened'): Promise<void> {
@@ -144,7 +150,7 @@ export async function checkActivePrompt(): Promise<void> {
     const res = await api.activePrompt(s.deviceId);
     if (res.prompt && !res.filmed) handlePrompt(res.prompt, 'active');
     // Back from the background with nothing left to film: drop the Live Activity it left behind.
-    else if (Platform.OS === 'ios') endSystemCountdown(res.prompt?.promptId ?? '');
+    else if (Platform.OS === 'ios') endSystemCountdown();
   } catch (e) {
     setState({ lastError: errorText(e) });
   }
