@@ -3,11 +3,13 @@ import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { ClipUploadFields } from '@pulse/shared';
+import { ApiError } from '@pulse/app-kit';
 import { api } from './session';
 import { getState } from './state';
 import { readJsonArray, writeJson } from './storage';
 
-export type UploadState = 'waiting' | 'uploading' | 'done' | 'failed';
+/** failed: will retry. rejected: the server said no (4xx), so it never retries on its own. */
+export type UploadState = 'waiting' | 'uploading' | 'done' | 'failed' | 'rejected';
 
 export interface QueuedClip {
   id: string;
@@ -99,12 +101,18 @@ async function uploadOne(c: QueuedClip) {
     update(c.id, { state: 'done', error: null, attempts: c.attempts + 1 });
   } catch (e) {
     const attempts = c.attempts + 1;
+    const message = e instanceof Error ? e.message : String(e);
+    // 4xx (unknown prompt, bad fields): retrying sends the same request again. 408 and 429 are worth a retry.
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+      update(c.id, { state: 'rejected', attempts, error: message });
+      return;
+    }
     const wait = BACKOFF_S[attempts - 1] ?? 60;
     update(c.id, {
       state: 'failed',
       attempts,
       nextTryAt: Date.now() + wait * 1000,
-      error: e instanceof Error ? e.message : String(e),
+      error: message,
     });
   }
 }
