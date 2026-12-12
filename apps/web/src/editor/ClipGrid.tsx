@@ -47,8 +47,13 @@ export function ClipGrid(props: {
   clips: Clip[];
   focused: string | null;
   checked: Set<string>;
+  /** The clips in Selected. */
+  picks: Set<string>;
+  /** Shown when there are no clips. */
+  empty?: string;
   onFocus: (clip: Clip) => void;
   onCheck: (id: string) => void;
+  onPick: (id: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(PAGE);
@@ -69,7 +74,7 @@ export function ClipGrid(props: {
     else if (top + card.offsetHeight > frame.scrollTop + frame.clientHeight) frame.scrollTop = top + card.offsetHeight - frame.clientHeight;
   }, [props.focused]);
 
-  if (!props.clips.length) return <p className="text-muted">No clips here. Zoom out or clear the selection.</p>;
+  if (!props.clips.length) return <p className="text-muted">{props.empty ?? 'No clips here. Zoom out or clear the selection.'}</p>;
   return (
     <div ref={box} className="relative max-h-[32rem] overflow-y-auto overscroll-contain rounded-xl">
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
@@ -103,6 +108,18 @@ export function ClipGrid(props: {
               checked={props.checked.has(clip.id)}
               onChange={() => props.onCheck(clip.id)}
             />
+            <button
+              type="button"
+              onClick={() => props.onPick(clip.id)}
+              aria-pressed={props.picks.has(clip.id)}
+              aria-label={props.picks.has(clip.id) ? 'Remove from Selected' : 'Add to Selected'}
+              title={props.picks.has(clip.id) ? 'Remove from Selected (A)' : 'Add to Selected (A)'}
+              className={`absolute bottom-9 right-2 grid size-7 place-items-center rounded-full text-sm font-bold shadow ${
+                props.picks.has(clip.id) ? 'bg-accent text-base' : 'bg-black/70 text-ink hover:bg-accent hover:text-base'
+              }`}
+            >
+              {props.picks.has(clip.id) ? '✓' : '+'}
+            </button>
             {status.label && (
               <span className={`absolute right-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${status.tone}`}>
                 {status.label}

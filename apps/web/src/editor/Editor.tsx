@@ -21,6 +21,9 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
     : [...list, item];
 }
 
+const PICKS_KEY = 'pulse-selected-clips';
+const BIN_KEY = 'pulse-bin';
+
 export function Editor() {
   const [key, setKey] = useAccessKey();
   const now = useServerNow(key);
@@ -49,6 +52,9 @@ export function Editor() {
   const [focused, setFocused] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [help, setHelp] = useState(false);
+  // The clips you work with, picked from the library. Kept in this browser.
+  const [picks, setPicks] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(PICKS_KEY) ?? '[]') as string[]));
+  const [bin, setBin] = useState<'selected' | 'library'>(() => (localStorage.getItem(BIN_KEY) === 'library' || !picks.size ? 'library' : 'selected'));
 
   const fail = useCallback((e: Error) => setError(e.message), []);
 
@@ -122,7 +128,18 @@ export function Editor() {
   // The clips section shows what the timeline shows: the selection, else the zoomed window.
   const zoomed = !!(zoom && full && (zoom.from > full.from || zoom.to < full.to));
   const span = selection ?? (zoomed ? view : null);
-  const shown = scoped
+  const matches = (c: Clip) =>
+    (!status || c.status === status) &&
+    (!timing || c.late === (timing === 'late')) &&
+    (!words || `${c.description ?? ''} ${c.tags.join(' ')}`.toLowerCase().includes(words));
+  const order = (a: Clip, b: Clip) => {
+    if (sort === 'brightness') return (b.brightness ?? -1) - (a.brightness ?? -1);
+    if (sort === 'duration') return b.durationMs - a.durationMs;
+    return a.recordedAt - b.recordedAt;
+  };
+  // Selected: every picked clip of the night, wherever the timeline is.
+  const chosen = scoped.filter((c) => picks.has(c.id) && matches(c)).sort(order);
+  const library = scoped
     .filter(
       (c) =>
         (!span || (c.recordedAt + c.durationMs >= span.from && c.recordedAt <= span.to)) &&
@@ -130,11 +147,9 @@ export function Editor() {
         (!timing || c.late === (timing === 'late')) &&
         (!words || `${c.description ?? ''} ${c.tags.join(' ')}`.toLowerCase().includes(words)),
     )
-    .sort((a, b) => {
-      if (sort === 'brightness') return (b.brightness ?? -1) - (a.brightness ?? -1);
-      if (sort === 'duration') return b.durationMs - a.durationMs;
-      return a.recordedAt - b.recordedAt;
-    });
+    .sort(order);
+  const shown = bin === 'selected' ? chosen : library;
+  const pickedCount = scoped.filter((c) => picks.has(c.id)).length;
   // Only what is on screen can be kept or rejected.
   const picked = shown.filter((c) => checked.has(c.id));
   const focusedClip = clips.find((c) => c.id === focused) ?? null;
@@ -143,6 +158,21 @@ export function Editor() {
   function toggleBin() {
     setBinOpen(!binOpen);
     localStorage.setItem('pulse-bin-open', binOpen ? '0' : '1');
+  }
+
+  function setPicked(ids: string[], on: boolean) {
+    setPicks((set) => {
+      const next = new Set(set);
+      for (const id of ids) on ? next.add(id) : next.delete(id);
+      localStorage.setItem(PICKS_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }
+  const togglePick = (id: string) => setPicked([id], !picks.has(id));
+  function showBin(which: 'selected' | 'library') {
+    setBin(which);
+    localStorage.setItem(BIN_KEY, which);
+    setChecked(new Set());
   }
 
   function jump(time: number) {
@@ -216,8 +246,8 @@ export function Editor() {
   }
 
   // Read by the key handler, which is set up once.
-  const keys = useRef({ step, flag, setSync, setZoom, view, full, setHelp, setSelection });
-  keys.current = { step, flag, setSync, setZoom, view, full, setHelp, setSelection };
+  const keys = useRef({ step, flag, setSync, setZoom, view, full, setHelp, setSelection, togglePick, focused });
+  keys.current = { step, flag, setSync, setZoom, view, full, setHelp, setSelection, togglePick, focused };
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       const typing = e.target instanceof Element && e.target.closest('input, select, textarea');
@@ -232,6 +262,7 @@ export function Editor() {
         p: () => void k.flag('kept'),
         x: () => void k.flag('rejected'),
         s: () => k.setSync((on) => !on),
+        a: () => k.focused && k.togglePick(k.focused),
         '=': () => zoom(0.5),
         '+': () => zoom(0.5),
         '-': () => zoom(2),
@@ -362,14 +393,30 @@ export function Editor() {
 
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className={`${heading} mb-1`}>
-              <button type="button" onClick={toggleBin} aria-expanded={binOpen} className="flex items-center gap-2 hover:text-accent">
+            <div className="mb-2 flex items-center gap-3">
+              <button type="button" onClick={toggleBin} aria-expanded={binOpen} aria-label={binOpen ? 'Collapse the clips' : 'Expand the clips'} className="text-muted hover:text-accent">
                 <span className={`inline-block transition-transform ${binOpen ? 'rotate-90' : ''}`}>▸</span>
-                {title}
               </button>
-            </h2>
+              <div role="tablist" aria-label="Clips" className="flex gap-1 rounded-full border border-line p-1 text-sm font-bold">
+                {(['selected', 'library'] as const).map((which) => (
+                  <button
+                    key={which}
+                    type="button"
+                    role="tab"
+                    aria-selected={bin === which}
+                    onClick={() => showBin(which)}
+                    className={`rounded-full px-4 py-1.5 ${bin === which ? 'bg-accent text-base' : 'text-muted hover:text-ink'}`}
+                  >
+                    {which === 'selected' ? `Selected · ${pickedCount}` : `Library · ${scoped.length}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {bin === 'selected' ? (
+              <p className="text-sm text-muted">The clips you work with. Add more from the Library with + or A.</p>
+            ) : (
             <p className="text-sm text-muted">
-              {shown.length} of {scoped.length} clips
+              <span className="text-ink">{title}</span> · {shown.length} of {scoped.length} clips
               {zoomed && !selection && (
                 <button type="button" className="ml-3 text-accent" onClick={() => setZoom(null)}>
                   Whole night
@@ -381,6 +428,7 @@ export function Editor() {
                 </button>
               )}
             </p>
+            )}
           </div>
           {binOpen && <div className="flex flex-wrap gap-2">
             <Pick label="Status" value={status} onChange={(v) => setStatus(v as ClipStatus | '')}>
@@ -415,14 +463,28 @@ export function Editor() {
           clips={shown}
           focused={focused}
           checked={checked}
+          picks={picks}
+          empty={bin === 'selected' ? 'Nothing selected yet. In the Library, press + on a clip, or open it and press A.' : undefined}
           onCheck={check}
+          onPick={togglePick}
           onFocus={focusClip}
         />}
       </main>
 
       {help && <Help onClose={() => setHelp(false)} />}
       <footer className="sticky bottom-0 flex items-center gap-3 border-t border-line bg-panel px-5 py-3">
-        <span className="text-muted">{picked.length} selected</span>
+        <span className="text-muted">{picked.length} checked</span>
+        <button
+          type="button"
+          className="rounded-full border border-line px-4 py-2 text-sm disabled:opacity-50"
+          disabled={!picked.length}
+          onClick={() => {
+            setPicked(picked.map((c) => c.id), bin === 'library');
+            setChecked(new Set());
+          }}
+        >
+          {bin === 'library' ? 'Add to Selected' : 'Remove from Selected'}
+        </button>
         <button type="button" className="mr-auto text-sm text-muted hover:text-ink" onClick={() => setHelp(!help)} aria-expanded={help}>
           Help & shortcuts <kbd className="rounded border border-line px-1.5">?</kbd>
         </button>
@@ -467,6 +529,7 @@ const SHORTCUTS: [string, string][] = [
   ['← →', 'Previous or next clip'],
   ['P', 'Keep, then next clip'],
   ['X', 'Reject, then next clip'],
+  ['A', 'Add the open clip to Selected, or take it out'],
   ['S', 'Sync on or off'],
   ['+  −', 'Zoom the timeline in or out'],
   ['\\', 'Whole night'],
@@ -491,6 +554,7 @@ const GUIDE: { title: string; points: string[] }[] = [
       'Timeline: click to jump, drag to select a stretch. The grid then shows only that stretch.',
       'Zoom in to see each clip as a block: blue to review, green kept, red rejected. Click one to open it.',
       'Status, Timing, Sort and Search filter the grid. Hover a card to skim through it.',
+      'Library holds every clip; Selected only the ones you picked with + (or A). Click any card to preview it.',
     ],
   },
   {
