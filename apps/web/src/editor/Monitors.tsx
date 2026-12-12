@@ -1,7 +1,7 @@
 // The two screens: the master camera (live playlist) and the clip under review.
 import type { Clip, Segment } from '@pulse/shared';
 import Hls from 'hls.js/light';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clock } from '../ui';
 import { momentAt, playlistPosition } from './time';
 
@@ -22,7 +22,7 @@ const DRIFT_SECONDS = 0.3;
 
 function Screen({ title, badge, note, children }: { title: string; badge?: ReactNode; note?: ReactNode; children: ReactNode }) {
   return (
-    <figure className="min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
+    <figure className="relative min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
       <figcaption className="flex items-center justify-between gap-3 px-3 py-2 text-xs font-semibold uppercase tracking-widest text-muted">
         {title}
         {badge}
@@ -42,6 +42,8 @@ export function MasterMonitor(props: {
   onTime: (time: number) => void;
   /** The person dragged the feed's own progress bar to this moment. */
   onScrub: (time: number) => void;
+  /** Extra controls in the title bar, such as adding a stage video. */
+  actions?: ReactNode;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const player = useRef<Hls | null>(null);
@@ -53,6 +55,16 @@ export function MasterMonitor(props: {
     video.current.currentTime = seconds;
   };
   const ready = props.segments.length > 0;
+  // The player follows a growing list. Footage placed earlier in the night changes the
+  // list's middle, so the player loads it again.
+  const [version, setVersion] = useState(0);
+  const seen = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = props.segments.map((s) => s.id);
+    const before = seen.current;
+    seen.current = ids;
+    if (before.length && before.some((id, i) => ids[i] !== id)) setVersion((v) => v + 1);
+  }, [props.segments]);
 
   useEffect(() => {
     if (!ready || !video.current) return;
@@ -69,7 +81,7 @@ export function MasterMonitor(props: {
       player.current = null;
       hls.destroy();
     };
-  }, [ready]);
+  }, [ready, version]);
 
   const position = props.seek ? playlistPosition(props.segments, props.seek.time) : null;
   useEffect(() => {
@@ -107,11 +119,14 @@ export function MasterMonitor(props: {
     <Screen
       title="Master feed"
       badge={
-        ready && (
-          <button type="button" onClick={goLive} className={receiving ? 'text-danger' : 'text-muted'}>
-            {receiving ? '● LIVE' : 'Go to end'}
-          </button>
-        )
+        <span className="flex items-center gap-4">
+          {props.actions}
+          {ready && (
+            <button type="button" onClick={goLive} className={receiving ? 'text-danger' : 'text-muted'}>
+              {receiving ? '● LIVE' : 'Go to end'}
+            </button>
+          )}
+        </span>
       }
     >
       {ready ? (
@@ -137,7 +152,7 @@ export function MasterMonitor(props: {
           }}
         />
       ) : (
-        <p className="text-sm text-muted">No camera footage yet.</p>
+        <p className="text-sm text-muted">No stage footage yet. Use Add stage video above.</p>
       )}
     </Screen>
   );

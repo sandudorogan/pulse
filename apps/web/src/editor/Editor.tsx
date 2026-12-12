@@ -5,6 +5,7 @@ import type {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { panelSocket, request } from '../api';
 import { clock, control, heading, Shell, useAccessKey, useServerNow } from '../ui';
+import { AddStageVideo } from './AddStageVideo';
 import { ClipGrid } from './ClipGrid';
 import { ClipMonitor, MasterMonitor, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
@@ -318,6 +319,7 @@ export function Editor() {
             follow={sync ? follow : null}
             now={now}
             onTime={setPlayhead}
+            actions={<AddStageVideo accessKey={key} clips={nightClips} segments={segments} onError={setError} />}
             onScrub={(time) => {
               setPlayhead(time);
               setScrub((s) => ({ time, id: (s?.id ?? 0) + 1 }));
