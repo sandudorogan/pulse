@@ -3,7 +3,7 @@ import { SEGMENT_SECONDS, type Clip, type Segment } from '@pulse/shared';
 import Hls from 'hls.js/light';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clock } from '../ui';
-import { momentAt, playlistPosition } from './time';
+import { feedPosition, momentAt, playlistPosition } from './time';
 
 /** A jump asked for by the timeline or the grid. A new id repeats the same time. */
 export interface Seek {
@@ -155,7 +155,7 @@ export function MasterMonitor(props: {
     };
   }, [ready, version]);
 
-  const position = props.seek ? playlistPosition(props.segments, props.seek.time) : null;
+  const position = props.seek ? feedPosition(props.segments, props.seek.time)?.seconds ?? null : null;
   useEffect(() => {
     if (!props.seek) return setGap(false);
     live.current = false;
@@ -166,7 +166,10 @@ export function MasterMonitor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.seek?.id, position]);
 
-  const followPosition = props.follow ? playlistPosition(props.segments, props.follow.time) : null;
+  const followAt = props.follow ? feedPosition(props.segments, props.follow.time) : null;
+  const followPosition = followAt?.seconds ?? null;
+  // In a short hole in the footage the feed waits on its last frame until the clip catches up.
+  const held = !!followAt?.held;
   useEffect(() => {
     const feed = video.current;
     if (!feed || !props.follow) return;
@@ -176,9 +179,9 @@ export function MasterMonitor(props: {
     if (at === null) return feed.pause();
     // Paused or playing, the feed shows the clip's moment; scrubbing a paused clip moves it too.
     if (Math.abs(feed.currentTime - at) > DRIFT_SECONDS) moveTo(at);
-    if (!props.follow.playing) feed.pause();
+    if (!props.follow.playing || held) feed.pause();
     else if (feed.paused) void feed.play().catch(() => {});
-  }, [props.follow, followPosition, ready]);
+  }, [props.follow, followPosition, held, ready]);
 
   // The feed autoplays, which browsers allow only muted. Its sound comes on with the first
   // click or key press on the page, or at once if there has been one.

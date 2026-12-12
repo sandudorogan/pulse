@@ -9,7 +9,7 @@ import { AddStageVideo, addSampleStageVideo } from './AddStageVideo';
 import { ClipGrid } from './ClipGrid';
 import { ClipMonitor, MasterMonitor, SyncToggle, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
-import { clipStage, hourMinute, nightOf, playlistPosition, scaled, windowOf, within, type Range } from './time';
+import { clipStage, feedPosition, footageStretch, hourMinute, nightOf, scaled, windowOf, within, type Range } from './time';
 
 type Sort = 'time' | 'brightness' | 'duration';
 
@@ -50,7 +50,8 @@ export function Editor() {
   const [sort, setSort] = useState<Sort>('time');
   const [search, setSearch] = useState('');
   const [selection, setSelection] = useState<Range | null>(null);
-  const [zoom, setZoom] = useState<Range | null>(null);
+  // Undefined: the default, the stretch with master footage. Null: the whole night.
+  const [zoom, setZoom] = useState<Range | null | undefined>(undefined);
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [seek, setSeek] = useState<Seek | null>(null);
   const [sync, setSync] = useState(true);
@@ -130,7 +131,10 @@ export function Editor() {
     ...nightSegments.map((s) => ({ from: s.startedAt, to: s.startedAt + s.durationMs })),
     ...nightClips.map((c) => ({ from: c.recordedAt, to: c.recordedAt + c.durationMs })),
   ]);
-  const view = full && zoom ? zoom : full;
+  const stretch = footageStretch(nightSegments, nightClips.map((c) => c.recordedAt));
+  const footage = full && stretch ? within(windowOf([stretch])!, full) : null;
+  const current = zoom === undefined ? footage : zoom;
+  const view = full && current ? current : full;
 
   // With no stage footage at all, the sample video becomes the master feed, once per visit.
   const sampled = useRef(false);
@@ -150,7 +154,7 @@ export function Editor() {
   const author = (c: Clip) => names.get(c.deviceId) || 'Unknown phone';
   const words = search.trim().toLowerCase();
   // The clips section shows what the timeline shows: the selection, else the zoomed window.
-  const zoomed = !!(zoom && full && (zoom.from > full.from || zoom.to < full.to));
+  const zoomed = !!(current && full && (current.from > full.from || current.to < full.to));
   const span = selection ?? (zoomed ? view : null);
   const matches = (c: Clip) =>
     (!status || c.status === status) &&
@@ -233,7 +237,7 @@ export function Editor() {
     setArtist('');
     setPromptId('');
     setSelection(null);
-    setZoom(null);
+    setZoom(undefined);
     setPlayhead(null);
     setFocused(null);
   }
@@ -398,7 +402,7 @@ export function Editor() {
             seek={seek}
             scrub={sync ? scrub : null}
             sync={sync}
-            covered={!focusedClip || playlistPosition(segments, follow?.time ?? focusedClip.recordedAt) !== null}
+            covered={!focusedClip || feedPosition(segments, follow?.time ?? focusedClip.recordedAt) !== null}
             sound={sound === 'clip'}
             onPlayback={setFollow}
           />

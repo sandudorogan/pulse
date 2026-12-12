@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { clipStage, momentAt, nightOf, playlistPosition } from '../src/editor/time';
+import type { Segment } from '@pulse/shared';
+import { clipStage, feedPosition, footageStretch, momentAt, nightOf, playlistPosition } from '../src/editor/time';
 
 const night = '2026-12-12';
 const startsAt = Date.parse('2026-12-12T08:00:00+02:00');
@@ -41,4 +42,29 @@ test('the master playhead skips downtime and keeps the recording time after back
   feed.splice(1, 0, part(2, 6000));
   expect(playlistPosition(feed, noon + 61_500)).toBe(13.5);
   expect(momentAt(feed, 13.5)).toBe(noon + 61_500);
+});
+
+test('a short hole between segments holds the last frame; a long one is a gap', () => {
+  const seg = (seq: number, startedAt: number, durationMs: number) =>
+    ({ id: String(seq), deviceId: 'cam', seq, startedAt, durationMs, fileUrl: '', thumbUrl: null }) as Segment;
+  // 0-4 s, hole of 2 s, 6-12 s (overlapping 10-13 s), hole of 7 s, 20-26 s.
+  const segments = [seg(1, 0, 4000), seg(2, 6000, 6000), seg(3, 10_000, 3000), seg(4, 20_000, 6000)];
+  expect(feedPosition(segments, 1000)).toEqual({ seconds: 1, held: false });
+  expect(feedPosition(segments, 5000)).toEqual({ seconds: 3.95, held: true });
+  expect(feedPosition(segments, 6500)).toEqual({ seconds: 4.5, held: false });
+  expect(feedPosition(segments, 12_500)).toEqual({ seconds: 12.5, held: false });
+  expect(feedPosition(segments, 15_000)).toBeNull();
+  expect(feedPosition(segments, -1)).toBeNull();
+  expect(feedPosition(segments, 30_000)).toBeNull();
+});
+
+test('the editor opens on the stretch of footage with the most clips', () => {
+  const seg = (seq: number, startedAt: number, durationMs: number) =>
+    ({ id: String(seq), deviceId: 'cam', seq, startedAt, durationMs, fileUrl: '', thumbUrl: null }) as Segment;
+  const min = 60_000;
+  const segments = [seg(1, 0, 60_000), seg(2, 62_000, 60_000), seg(3, 120 * min, 2 * min)];
+  expect(footageStretch(segments, [30_000, 90_000])).toEqual({ from: 0, to: 122_000 });
+  expect(footageStretch(segments, [121 * min])).toEqual({ from: 120 * min, to: 122 * min });
+  expect(footageStretch(segments, [])).toEqual({ from: 120 * min, to: 122 * min });
+  expect(footageStretch([], [1])).toBeNull();
 });
