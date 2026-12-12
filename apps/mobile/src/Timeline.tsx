@@ -6,7 +6,7 @@ import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { router, useIsFocused } from 'expo-router';
 import type { ScheduleSlot } from '@pulse/shared';
 import { groupClips } from './groupClips';
-import { timelineRows } from './timelineRows';
+import { timelineOwners, timelineRows } from './timelineRows';
 import { api, scheduleEvents } from './session';
 import { useStore } from './state';
 import { readJsonArray, writeJson } from './storage';
@@ -65,6 +65,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   const grouped = useStore((st) => st.settings.groupVideosByEvent);
   const events = useMemo(() => groupClips(slots, clips), [slots, clips]);
   const rows = timelineRows(events, grouped, now);
+  const owners = grouped ? [] : timelineOwners(rows);
 
   return (
     <FlatList
@@ -77,28 +78,51 @@ export default function Timeline({ now, children }: { now: number; children: Rea
           {!slots.length && !clips.length && <Text style={s.dim}>The timetable shows up here once the organisers publish it.</Text>}
         </View>
       }
-      renderItem={({ item, index }) => (
-        <View>
-          {(index === 0 || day.format(item.at) !== day.format(rows[index - 1].at)) &&
-            <Text style={[s.dim, { marginBottom: space.sm }]}>{day.format(item.at)}</Text>}
-          {'slot' in item ? <Slot slot={item.slot} videos={item.videos} active={item.at <= now && now < item.slot.endsAt} />
-            : 'clip' in item ? <Clip clip={item.clip} event={item.event} />
-            : <View style={[s.row, { paddingLeft: space.gap }]}>
-                <Stamp at={now} />
-                <Text style={[styles.title, { color: color.accent }]}>Now</Text>
-                <View style={{ flex: 1, height: 1, backgroundColor: color.accent }} />
-              </View>}
-          {index < rows.length - 1 && <View style={styles.line} />}
-        </View>
-      )}
+      renderItem={({ item, index }) => {
+        const date = index === 0 || day.format(item.at) !== day.format(rows[index - 1].at);
+        const last = index === rows.length - 1;
+        const content = 'slot' in item
+          ? <Slot slot={item.slot} videos={item.videos} inline={!grouped} active={item.at <= now && now < item.slot.endsAt} />
+          : 'clip' in item ? <Clip clip={item.clip} event={item.event} />
+          : <View style={[s.row, grouped && { paddingLeft: space.gap }]}>
+              <Stamp at={now} dot={grouped} />
+              <Text style={[styles.title, { color: color.accent }]}>Now</Text>
+              <View style={{ flex: 1, height: 1, backgroundColor: color.accent }} />
+            </View>;
+
+        if (grouped) return (
+          <View>
+            {date && <Text style={[s.dim, { marginBottom: space.sm }]}>{day.format(item.at)}</Text>}
+            {content}
+            {!last && <View style={styles.line} />}
+          </View>
+        );
+
+        const event = owners[index];
+        const start = !event || event !== owners[index - 1];
+        const end = !event || event !== owners[index + 1];
+        return (
+          <View>
+            {date && <Text style={[s.dim, styles.date, !start && styles.surface]}>{day.format(item.at)}</Text>}
+            <View style={[event && styles.surface, start && styles.start, end && styles.end]}>
+              <View style={styles.entry}>
+                {'clip' in item ? <View style={styles.branch} /> : <View style={[styles.dot, styles.node]} />}
+                {content}
+              </View>
+            </View>
+            {!last && end && <View style={{ height: space.gap }} />}
+            <View pointerEvents="none" style={styles.rail} />
+          </View>
+        );
+      }}
     />
   );
 }
 
-function Stamp({ at, end, guessed }: { at: number; end?: number; guessed?: boolean }) {
+function Stamp({ at, end, guessed, dot = true }: { dot?: boolean; at: number; end?: number; guessed?: boolean }) {
   return (
     <View style={styles.stamp}>
-      <View style={[styles.dot, end != null && { backgroundColor: color.text }]} />
+      {dot && <View style={[styles.dot, end != null && { backgroundColor: color.text }]} />}
       <Text style={styles.time}>
         {time(at)}{end != null && `–${day.format(at) === day.format(end) ? '' : day.format(end) + ' '}${time(end)}`}{guessed && ' ?'}
       </Text>
@@ -106,14 +130,14 @@ function Stamp({ at, end, guessed }: { at: number; end?: number; guessed?: boole
   );
 }
 
-function Slot({ slot, videos, active }: { slot: ScheduleSlot; videos: QueuedClip[]; active: boolean }) {
+function Slot({ slot, videos, active, inline }: { inline: boolean; slot: ScheduleSlot; videos: QueuedClip[]; active: boolean }) {
   return (
-    <Card style={[styles.slot, active && { borderColor: color.accent }]}>
+    <Card style={[styles.slot, inline ? styles.inline : active && { borderColor: color.accent }]}>
       <View style={s.row}>
-        <Stamp at={slot.startsAt} end={slot.endsAt === slot.startsAt ? undefined : slot.endsAt} guessed={slot.endGuessed} />
+        <Stamp dot={!inline} at={slot.startsAt} end={slot.endsAt === slot.startsAt ? undefined : slot.endsAt} guessed={slot.endGuessed} />
         <Text style={styles.stage}>{slot.stage}</Text>
       </View>
-      <Text style={s.title}>{slot.artist}</Text>
+      <Text style={[s.title, inline && active && { color: color.accent }]}>{slot.artist}</Text>
       {videos.length > 0 && (
         <>
           <Text style={s.dim}>{videos.length === 1 ? '1 video' : `${videos.length} videos`}</Text>
@@ -164,7 +188,7 @@ function Clip({ clip, event, thumbnail }: { clip: QueuedClip; event?: ScheduleSl
       accessibilityRole="button"
       accessibilityLabel={`Play video ${label} at ${time(clip.recordedAt)}, ${seconds} seconds`}
       onPress={() => router.push({ pathname: '/clip/[id]', params: { id: clip.id } })}
-      style={({ pressed }) => [styles.clip, thumbnail ? styles.thumbnail : event && styles.nested, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [styles.clip, thumbnail && styles.thumbnail, pressed && { opacity: 0.8 }]}
     >
       {frame && <Image source={frame} style={StyleSheet.absoluteFill} />}
       <Stamp at={clip.recordedAt} />
@@ -191,7 +215,15 @@ const styles = StyleSheet.create({
     aspectRatio: 1.8, backgroundColor: color.surfaceHigh, borderRadius: radius.md, overflow: 'hidden',
     justifyContent: 'space-between', padding: space.gap,
   },
-  nested: { marginLeft: space.xl, borderLeftWidth: 3, borderLeftColor: color.accent },
+  date: { paddingLeft: space.xl, paddingVertical: space.sm },
+  surface: { backgroundColor: color.surface },
+  start: { borderTopLeftRadius: radius.md, borderTopRightRadius: radius.md },
+  end: { borderBottomLeftRadius: radius.md, borderBottomRightRadius: radius.md, paddingBottom: space.gap },
+  inline: { padding: 0, borderWidth: 0 },
+  entry: { marginLeft: space.xl, marginRight: space.gap, marginTop: space.gap },
+  rail: { position: 'absolute', top: 0, bottom: 0, left: space.md - 1, width: 2, backgroundColor: color.accent },
+  node: { position: 'absolute', left: -space.md - 6, top: 6 },
+  branch: { position: 'absolute', top: '50%', left: -space.md, width: space.md, height: 2, backgroundColor: color.accent },
   thumbnail: { width: 144, aspectRatio: 1.3, padding: space.sm, borderRadius: radius.sm },
   caption: {
     backgroundColor: color.scrim, borderRadius: radius.sm, overflow: 'hidden',

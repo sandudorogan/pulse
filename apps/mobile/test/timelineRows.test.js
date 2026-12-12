@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { groupClips } from '../src/groupClips';
-import { timelineRows } from '../src/timelineRows';
+import { timelineOwners, timelineRows } from '../src/timelineRows';
 
 const slot = { id: 'set', startsAt: 10, endsAt: 20 };
 const clips = [10, 17, 20].map(recordedAt => ({ id: String(recordedAt), recordedAt }));
@@ -19,4 +19,9 @@ test('inline videos follow the event at recording time and retain their event la
   expect(rows[1].event).toBe(slot);
   expect(rows[3].event).toBe(slot);
   expect(rows[4].event).toBeUndefined();
+});
+
+test('the event surface spans Now only between its own rows', () => {
+  expect(timelineOwners(timelineRows(events, false, 15))).toEqual([slot, slot, slot, slot, undefined]);
+  expect(timelineOwners(timelineRows(events, false, 19))).toEqual([slot, slot, slot, undefined, undefined]);
 });

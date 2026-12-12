@@ -19,3 +19,10 @@ export function timelineRows({ groups, standalone }: ReturnType<typeof groupClip
   }
   return [...events, ...clips, { key: 'now', at: now }].sort((a, b) => a.at - b.at);
 }
+
+export function timelineOwners(rows: ReturnType<typeof timelineRows>) {
+  const owners = rows.map(row => 'slot' in row ? row.slot : 'clip' in row ? row.event : undefined);
+  const now = rows.findIndex(row => row.key === 'now');
+  if (owners[now - 1] === owners[now + 1]) owners[now] = owners[now - 1];
+  return owners;
+}
