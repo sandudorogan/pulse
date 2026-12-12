@@ -118,10 +118,13 @@ export function Editor() {
     (c) => (!stage || stagePrompts.has(c.promptId)) && (!promptId || c.promptId === promptId),
   );
   const words = search.trim().toLowerCase();
+  // The clips section shows what the timeline shows: the selection, else the zoomed window.
+  const zoomed = !!(zoom && full && (zoom.from > full.from || zoom.to < full.to));
+  const span = selection ?? (zoomed ? view : null);
   const shown = scoped
     .filter(
       (c) =>
-        (!selection || (c.recordedAt >= selection.from && c.recordedAt <= selection.to)) &&
+        (!span || (c.recordedAt + c.durationMs >= span.from && c.recordedAt <= span.to)) &&
         (!status || c.status === status) &&
         (!timing || c.late === (timing === 'late')) &&
         (!words || `${c.description ?? ''} ${c.tags.join(' ')}`.toLowerCase().includes(words)),
@@ -134,6 +137,12 @@ export function Editor() {
   // Only what is on screen can be kept or rejected.
   const picked = shown.filter((c) => checked.has(c.id));
   const focusedClip = clips.find((c) => c.id === focused) ?? null;
+
+  const [binOpen, setBinOpen] = useState(() => localStorage.getItem('pulse-bin-open') !== '0');
+  function toggleBin() {
+    setBinOpen(!binOpen);
+    localStorage.setItem('pulse-bin-open', binOpen ? '0' : '1');
+  }
 
   function jump(time: number) {
     setPlayhead(time);
@@ -256,7 +265,9 @@ export function Editor() {
     ? [`${hourMinute(selection.from)}–${hourMinute(selection.to)}`, slotInView?.stage, slotInView?.artist]
       .filter(Boolean)
       .join(' · ')
-    : 'Whole night';
+    : span
+      ? `In view · ${clock(span.from)}–${clock(span.to)}`
+      : 'Whole night';
 
   return (
     <Shell
@@ -349,9 +360,19 @@ export function Editor() {
 
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className={`${heading} mb-1`}>{title}</h2>
+            <h2 className={`${heading} mb-1`}>
+              <button type="button" onClick={toggleBin} aria-expanded={binOpen} className="flex items-center gap-2 hover:text-accent">
+                <span className={`inline-block transition-transform ${binOpen ? 'rotate-90' : ''}`}>▸</span>
+                {title}
+              </button>
+            </h2>
             <p className="text-sm text-muted">
-              {scoped.length} clips · {shown.length} shown
+              {shown.length} of {scoped.length} clips
+              {zoomed && !selection && (
+                <button type="button" className="ml-3 text-accent" onClick={() => setZoom(null)}>
+                  Whole night
+                </button>
+              )}
               {selection && (
                 <button type="button" className="ml-3 text-accent" onClick={() => { setSelection(null); setArtist(''); }}>
                   Clear selection
@@ -359,7 +380,7 @@ export function Editor() {
               )}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          {binOpen && <div className="flex flex-wrap gap-2">
             <Pick label="Status" value={status} onChange={(v) => setStatus(v as ClipStatus | '')}>
               <option value="">All</option>
               <option value="uploaded">New</option>
@@ -385,16 +406,16 @@ export function Editor() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-          </div>
+          </div>}
         </div>
 
-        <ClipGrid
+        {binOpen && <ClipGrid
           clips={shown}
           focused={focused}
           checked={checked}
           onCheck={check}
           onFocus={focusClip}
-        />
+        />}
       </main>
 
       {help && <Help onClose={() => setHelp(false)} />}

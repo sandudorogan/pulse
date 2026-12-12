@@ -40,6 +40,9 @@ const STATUS: Record<ClipStatus, { label: string; tone: string }> = {
   review: { label: 'Review', tone: 'bg-warn text-base' },
 };
 
+// A page of cards at a time: a night can hold thousands of clips.
+const PAGE = 48;
+
 export function ClipGrid(props: {
   clips: Clip[];
   focused: string | null;
@@ -47,14 +50,30 @@ export function ClipGrid(props: {
   onFocus: (clip: Clip) => void;
   onCheck: (id: string) => void;
 }) {
-  const list = useRef<HTMLUListElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState(PAGE);
+  // A new set of clips starts again at the first page.
+  const first = props.clips[0]?.id;
+  useEffect(() => setLimit(PAGE), [first, props.clips.length]);
+  // The open clip is always on a shown page.
+  const at = props.clips.findIndex((c) => c.id === props.focused);
+  const upTo = Math.max(limit, at + 1);
+
+  // Bring the open card into view inside the box only, never moving the page.
   useEffect(() => {
-    if (props.focused) list.current?.querySelector(`[data-clip="${props.focused}"]`)?.scrollIntoView({ block: 'nearest' });
+    const frame = box.current;
+    const card = frame?.querySelector<HTMLElement>(`[data-clip="${props.focused}"]`);
+    if (!frame || !card) return;
+    const top = card.offsetTop - frame.offsetTop;
+    if (top < frame.scrollTop) frame.scrollTop = top;
+    else if (top + card.offsetHeight > frame.scrollTop + frame.clientHeight) frame.scrollTop = top + card.offsetHeight - frame.clientHeight;
   }, [props.focused]);
-  if (!props.clips.length) return <p className="text-muted">No clips match.</p>;
+
+  if (!props.clips.length) return <p className="text-muted">No clips here. Zoom out or clear the selection.</p>;
   return (
-    <ul ref={list} className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
-      {props.clips.map((clip) => {
+    <div ref={box} className="relative max-h-[32rem] overflow-y-auto overscroll-contain rounded-xl">
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
+      {props.clips.slice(0, upTo).map((clip) => {
         const status = STATUS[clip.status];
         return (
           <li
@@ -64,7 +83,13 @@ export function ClipGrid(props: {
               props.focused === clip.id ? 'border-accent' : 'border-line'
             }`}
           >
-            <button type="button" className="block w-full text-left" onClick={() => props.onFocus(clip)}>
+            <button
+              type="button"
+              className="block w-full text-left"
+              // A click must not scroll the page to the button.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => props.onFocus(clip)}
+            >
               <Skim clip={clip} />
               <span className="flex justify-between gap-2 px-2 py-1 text-xs tabular-nums text-muted">
                 <span>{clock(clip.recordedAt)}{clip.late && <span className="ml-1 text-warn">late</span>}</span>
@@ -87,5 +112,15 @@ export function ClipGrid(props: {
         );
       })}
     </ul>
+    {upTo < props.clips.length && (
+      <button
+        type="button"
+        className="mt-3 w-full rounded-full border border-line py-2 text-sm text-muted hover:text-ink"
+        onClick={() => setLimit(upTo + PAGE)}
+      >
+        Show {Math.min(PAGE, props.clips.length - upTo)} more of {props.clips.length - upTo}
+      </button>
+    )}
+    </div>
   );
 }
