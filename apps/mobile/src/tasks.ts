@@ -1,6 +1,6 @@
 // Top-level task definitions (Android FCM wake-up). See docs/tech-spec.md section 7.
 // Runs even after the app was swiped away: show the native countdown, then ack.
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import { API_PREFIX, KEY_HEADER, toServerTime } from '@pulse/shared';
@@ -46,7 +46,7 @@ TaskManager.defineTask<Notifications.NotificationTaskPayload>(PUSH_TASK, async (
   if (!prompt) return;
   if (Date.now() > prompt.expiresAtDevice) return;
   try {
-    PulseCountdown?.showCountdown(prompt);
+    PulseCountdown?.showCountdown({ ...prompt, vibrate: AppState.currentState !== 'active' });
   } catch (e) {
     console.warn('showCountdown failed', e);
   }

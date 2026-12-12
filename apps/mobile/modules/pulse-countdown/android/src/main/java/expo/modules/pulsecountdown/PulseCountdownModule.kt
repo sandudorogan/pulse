@@ -1,12 +1,18 @@
 package expo.modules.pulsecountdown
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -20,15 +26,23 @@ class CountdownProps : Record {
   @Field val label: String = ""
   @Field val showAtDevice: Double = 0.0
   @Field val expiresAtDevice: Double = 0.0
+  /** False when the app is open: the Prompt screen gives its own haptics. */
+  @Field val vibrate: Boolean = true
 }
 
-/** Step A of tech spec 7: a system-drawn countdown in an ongoing notification. */
+/** The countdown shown to the user always runs from this many seconds to zero. */
+const val COUNTDOWN_SECONDS = 10
+
+/** Notifications for one prompt, in three phases (design spec 8). */
 object CountdownNotifier {
-  // Same id and settings as the channel the JS side creates. A channel cannot
-  // change after it is created, so change the id if these settings change.
+  // Same id as the channel the JS side creates. A channel cannot change after
+  // it is created, so change the id if these settings change.
   const val CHANNEL_ID = "pulse_prompt"
-  private const val NOTIFICATION_ID = 4711
-  private val VIBRATION = longArrayOf(0, 400, 200, 400)
+  const val NOTIFICATION_ID = 4711
+  private const val ACCENT = 0xFFFF93D9.toInt()
+  private val CHANNEL_VIBRATION = longArrayOf(0, 120, 120, 120, 120, 500)
+
+  enum class Phase { WAITING, COUNTING, FILM_NOW }
 
   fun ensureChannel(ctx: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -36,55 +50,85 @@ object CountdownNotifier {
     if (nm.getNotificationChannel(CHANNEL_ID) != null) return
     val ch = NotificationChannel(CHANNEL_ID, "Festival Pulse prompts", NotificationManager.IMPORTANCE_HIGH)
     ch.enableVibration(true)
-    ch.vibrationPattern = VIBRATION
-    ch.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+    ch.vibrationPattern = CHANNEL_VIBRATION
+    ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     nm.createNotificationChannel(ch)
   }
 
-  fun show(ctx: Context, p: CountdownProps) {
-    ensureChannel(ctx)
-    val now = System.currentTimeMillis()
-    val showAt = p.showAtDevice.toLong()
-    val expiresAt = p.expiresAtDevice.toLong()
+  private fun smallIcon(ctx: Context): Int {
+    // White swirl from the expo-notifications plugin's "icon" option.
+    val id = ctx.resources.getIdentifier("notification_icon", "drawable", ctx.packageName)
+    return if (id != 0) id else ctx.applicationInfo.icon
+  }
 
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("pulse://prompt/${p.promptId}"))
+  private fun openIntent(ctx: Context, promptId: String): PendingIntent {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("pulse://prompt/$promptId"))
       .setPackage(ctx.packageName)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    val pending = PendingIntent.getActivity(
-      ctx, p.promptId.hashCode(), intent,
+    return PendingIntent.getActivity(
+      ctx, promptId.hashCode(), intent,
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+  }
 
-    val label = p.label.ifBlank { "Get ready to film" }
-    val builder = NotificationCompat.Builder(ctx, CHANNEL_ID)
-      .setSmallIcon(ctx.applicationInfo.icon)
-      .setContentTitle("Festival Pulse")
-      .setContentText("$label · Tap to film")
+  fun build(ctx: Context, p: Countdown, phase: Phase): Notification {
+    ensureChannel(ctx)
+    val now = System.currentTimeMillis()
+    val showAt = p.showAtDevice
+    val expiresAt = p.expiresAtDevice
+    val stage = p.label.ifBlank { "Festival Pulse" }
+    val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
+      .setSmallIcon(smallIcon(ctx))
+      .setColor(ACCENT)
       .setCategory(NotificationCompat.CATEGORY_ALARM)
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-      .setOngoing(true)
       .setOnlyAlertOnce(true)
-      .setAutoCancel(true)
-      .setVibrate(VIBRATION)
-      .setWhen(showAt)
-      .setShowWhen(true)
-      .setUsesChronometer(true)
-      .setChronometerCountDown(true)
-      .setContentIntent(pending)
+      .setContentIntent(openIntent(ctx, p.promptId))
       // Step C: ask for promotion to a Live Update (Android 16+). Ignored elsewhere.
       .setRequestPromotedOngoing(true)
-    if (expiresAt > now) builder.setTimeoutAfter(expiresAt - now)
+    when (phase) {
+      Phase.WAITING -> b
+        .setContentTitle("Festival Pulse · $stage")
+        .setContentText("Get ready. Phone up soon.")
+        .setOngoing(true)
+        .setShowWhen(false)
+      Phase.COUNTING -> b
+        .setContentTitle("Festival Pulse · $stage")
+        .setContentText("Phone up. Filming in…")
+        .setOngoing(true)
+        .setWhen(showAt)
+        .setShowWhen(true)
+        .setUsesChronometer(true)
+        .setChronometerCountDown(true)
+      Phase.FILM_NOW -> b
+        .setContentTitle("Film now")
+        .setContentText("Tap and hold to record")
+        .setOngoing(false)
+        .setAutoCancel(true)
+        .setShowWhen(false)
+    }
+    if (expiresAt > now) b.setTimeoutAfter(expiresAt - now)
+    return b.build()
+  }
 
+  // One prompt at a time, so one id and no tag: the service notification uses the same id.
+  fun post(ctx: Context, p: Countdown, phase: Phase) {
     try {
-      NotificationManagerCompat.from(ctx).notify(p.promptId, NOTIFICATION_ID, builder.build())
+      NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID, build(ctx, p, phase))
     } catch (e: SecurityException) {
       // Notification permission missing: the in-app countdown still runs.
     }
   }
 
-  fun cancel(ctx: Context, promptId: String) {
-    NotificationManagerCompat.from(ctx).cancel(promptId, NOTIFICATION_ID)
+  /** Step A: a plain notification, used when the service cannot start. */
+  fun showWithoutService(ctx: Context, p: Countdown) {
+    val phase = if (p.showAtDevice - System.currentTimeMillis() > 0) Phase.COUNTING else Phase.FILM_NOW
+    post(ctx, p, phase)
+  }
+
+  fun cancel(ctx: Context) {
+    NotificationManagerCompat.from(ctx).cancel(NOTIFICATION_ID)
   }
 
   fun canPromote(ctx: Context): Boolean {
@@ -114,6 +158,32 @@ object CountdownNotifier {
   }
 }
 
+/** Buzzes with alarm usage, so it still works with the phone on silent. */
+object Buzzer {
+  private fun vibrator(ctx: Context): Vibrator =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+    } else {
+      @Suppress("DEPRECATION")
+      ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+    }
+
+  fun buzz(ctx: Context, ms: Long) {
+    try {
+      val v = vibrator(ctx)
+      val effect = VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+      } else {
+        @Suppress("DEPRECATION")
+        v.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+      }
+    } catch (e: Throwable) {
+      // No vibrator or not allowed: the countdown still shows.
+    }
+  }
+}
+
 class PulseCountdownModule : Module() {
   private val context: Context
     get() = requireNotNull(appContext.reactContext) { "React context is not ready" }
@@ -121,8 +191,11 @@ class PulseCountdownModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PulseCountdown")
 
-    Function("showCountdown") { props: CountdownProps -> CountdownNotifier.show(context, props) }
-    Function("cancel") { promptId: String -> CountdownNotifier.cancel(context, promptId) }
+    Function("showCountdown") { props: CountdownProps -> PulseCountdownService.start(context, props.toCountdown()) }
+    Function("cancel") { promptId: String ->
+      PulseCountdownService.stop(context, promptId)
+      CountdownNotifier.cancel(context)
+    }
     Function("canPromote") { CountdownNotifier.canPromote(context) }
     Function("openPromotionSettings") { CountdownNotifier.openPromotionSettings(context) }
   }

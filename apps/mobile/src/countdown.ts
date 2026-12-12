@@ -21,7 +21,7 @@ export function registerLiveActivity(impl: LiveActivityImpl): void {
 /** Native countdown for a prompt the app learned about. Never throws. */
 export function startSystemCountdown(p: PromptForDevice): void {
   try {
-    if (Platform.OS === 'android') PulseCountdown?.showCountdown(p);
+    if (Platform.OS === 'android') PulseCountdown?.showCountdown({ ...p, vibrate: false }); // the app is open: the Prompt screen buzzes
     else liveActivity?.start(p);
   } catch (e) {
     console.warn('startSystemCountdown failed', e);

@@ -32,7 +32,7 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
   /** A local prompt 10 s ahead: tests the in-app and system countdowns with no server. */
   function testCountdown() {
     const now = serverNow(getState().clockOffsetMs);
-    const p: PromptMessage = { promptId: `test-${randomId()}`, kind: 'random', label: 'Test pulse', showAt: now + 10_000, expiresAt: now + EXPIRY_SECONDS * 1000 };
+    const p: PromptMessage = { promptId: `test-${randomId()}`, kind: 'random', label: 'Test pulse', showAt: now + 15_000, expiresAt: now + EXPIRY_SECONDS * 1000 };
     setState({ lastPrompt: p });
     startSystemCountdown(withDeviceTimes(p, getState().clockOffsetMs));
     onClose();
@@ -74,7 +74,7 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
               <Text style={s.body}>Keep screen awake</Text>
               <Switch value={st.settings.keepAwake} onValueChange={(v) => setSettings({ keepAwake: v })} />
             </Card>
-            <Button title="Test countdown (10 s)" kind="ghost" onPress={testCountdown} />
+            <Button title="Test countdown (15 s)" kind="ghost" onPress={testCountdown} />
             <Button title="Forget joined state" kind="danger" onPress={() => setState({ joined: false, filmed: [], lastPrompt: null })} />
           </ScrollView>
         </SafeAreaView>

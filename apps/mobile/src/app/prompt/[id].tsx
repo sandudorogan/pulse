@@ -17,6 +17,9 @@ import { addClip } from '../../uploads';
 import { Button, s } from '../../ui';
 import { theme } from '../../theme';
 
+/** The visible countdown always runs 10 to 0; before that the screen says "Get ready". Same value as COUNTDOWN_SECONDS in the Android module. */
+const COUNTDOWN_SECONDS = 10;
+
 type Phase = 'loading' | 'countdown' | 'ready' | 'recording' | 'done' | 'expired';
 
 const RING = 48; // 84 pt ring plus room for the 6 pt arc
@@ -94,6 +97,16 @@ export default function PromptScreen() {
     : now < prompt.showAt ? 'countdown'
     : now < prompt.expiresAt ? 'ready' : 'expired';
 
+  const secs = prompt ? Math.max(0, Math.ceil((prompt.showAt - now) / 1000)) : 0;
+
+  // A firm tap on every second from 10 to 1.
+  const lastTick = useRef<number | null>(null);
+  useEffect(() => {
+    if (phase !== 'countdown' || secs > COUNTDOWN_SECONDS || secs < 1 || lastTick.current === secs) return;
+    lastTick.current = secs;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+  }, [phase, secs]);
+
   // Second haptic at zero.
   useEffect(() => {
     if (phase === 'ready' && !free && !zeroBuzzed.current) {
@@ -152,7 +165,6 @@ export default function PromptScreen() {
   }
 
   const showCamera = !!camPerm?.granted && (phase === 'countdown' || phase === 'ready' || phase === 'recording' || phase === 'done');
-  const secs = prompt ? Math.max(0, Math.ceil((prompt.showAt - now) / 1000)) : 0;
   const holdable = phase === 'countdown' || phase === 'ready' || phase === 'recording';
   const elapsed = recording ? Math.min(RECORD_MAX_SECONDS * 1000, localNow - recStart) : 0;
 
@@ -193,8 +205,17 @@ export default function PromptScreen() {
           {phase === 'loading' && <Text style={s.dim}>Loading…</Text>}
           {phase === 'countdown' && (
             <>
-              <Text style={[st.countdown, secs <= 1 && { color: theme.color.accent }]}>{secs}</Text>
-              <Text style={[s.body, { fontWeight: '700' }]}>Point at the stage.</Text>
+              {secs > COUNTDOWN_SECONDS ? (
+                <>
+                  <Text style={s.title}>Get ready</Text>
+                  <Text style={s.dim}>Phone up soon.</Text>
+                </>
+              ) : (
+                <>
+                  <CountdownNumber secs={secs} />
+                  <Text style={[s.body, { fontWeight: '700' }]}>Point at the stage.</Text>
+                </>
+              )}
             </>
           )}
           {phase === 'expired' && (
@@ -218,6 +239,20 @@ export default function PromptScreen() {
         )}
       </SafeAreaView>
     </Pressable>
+  );
+}
+
+/** Drops from 115 % to 100 % in 200 ms on each new second; the last second is pink. */
+function CountdownNumber({ secs }: { secs: number }) {
+  const scale = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    scale.setValue(1.15);
+    Animated.timing(scale, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [secs, scale]);
+  return (
+    <Animated.Text style={[st.countdown, secs <= 1 && { color: theme.color.accent }, { transform: [{ scale }] }]}>
+      {secs}
+    </Animated.Text>
   );
 }
 

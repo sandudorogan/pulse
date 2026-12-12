@@ -8,6 +8,8 @@ export interface CountdownProps {
   label: string;
   showAtDevice: number;
   expiresAtDevice: number;
+  /** Default true. False when the app is open: the Prompt screen gives its own haptics. */
+  vibrate?: boolean;
 }
 
 interface PulseCountdownModule {
