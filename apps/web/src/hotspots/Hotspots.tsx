@@ -11,7 +11,7 @@ import type { Clip, PromptDetail } from '@pulse/shared';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { card, heading } from '../ui';
 import { AREAS, areaOf, byStand, filming, groups, hotspots, HOTSPOT_RADIUS, STAGE_GROUP_SIZE, spotPeople, stageCrowds, stagePeople, type AreaId, type Group, type Hotspot, type StandCount, type Spot, type StageCrowd } from './crowd';
-import { inStageFront, path, PLACES, SITE, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Pt } from './site';
+import { inStageFront, path, PLACES, SITE, ZONES, zoneAt, type Zone, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Pt } from './site';
 
 /** What part of the map shows: how far in, and the point (drawing units) at the middle. */
 export interface MapView {
@@ -254,6 +254,16 @@ interface SiteMapProps {
 function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened, openGroups, onOpen, stages, openStage, onOpenStage, standCounts, spotStands, standId, onStand, ref }: SiteMapProps) {
   // The name of what is under the pointer, for anything that can be clicked.
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+  // The area under the pointer on the whole site, lit up, with how many are filming in it.
+  const [zone, setZone] = useState<Zone | null>(null);
+  const perZone = useMemo(() => {
+    const counts = new Map<Zone, number>();
+    for (const s of spots) {
+      const z = zoneAt(s);
+      if (z) counts.set(z, (counts.get(z) ?? 0) + 1);
+    }
+    return counts;
+  }, [spots]);
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (canvas.current) paintHeat(canvas.current, spots);
@@ -307,7 +317,12 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
   function move(e: PointerEvent<HTMLElement>) {
     const target = (e.target as Element).closest('[data-tip]');
     const box = e.currentTarget.getBoundingClientRect();
-    setTip(target && !drag.current?.moved ? { text: target.getAttribute('data-tip')!, x: e.clientX - box.left, y: e.clientY - box.top } : null);
+    const over = { x: e.clientX - box.left, y: e.clientY - box.top };
+    const z = !target && !drag.current?.moved && mapView.scale < 2 ? zoneAt([toMap(e, mapView).x, toMap(e, mapView).y]) : null;
+    setZone(z);
+    if (target && !drag.current?.moved) setTip({ text: target.getAttribute('data-tip')!, ...over });
+    else if (z) setTip({ text: `${z.place.name} · ${(perZone.get(z) ?? 0).toLocaleString('en-US')} filming here`, ...over });
+    else setTip(null);
     const d = drag.current;
     if (!d || mapView.scale === 1) return;
     const dx = e.clientX - d.x;
@@ -358,7 +373,10 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={() => { drag.current = null; setDragging(false); }}
-      onPointerLeave={() => setTip(null)}
+      onPointerLeave={() => {
+        setTip(null);
+        setZone(null);
+      }}
       onDoubleClick={(e) => e.preventDefault()}
     >
       <div
@@ -377,7 +395,26 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
             <pattern id="stage-front" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="8" stroke="#ffffff" strokeOpacity="0.07" strokeWidth="3" />
             </pattern>
+            <clipPath id="on-site">
+              <path d={path(SITE.grounds)} />
+              <path d={path(SITE.camping)} />
+            </clipPath>
           </defs>
+          {/* The site split in areas: faint lines, the one under the pointer lit up. */}
+          <g clipPath="url(#on-site)" className="pointer-events-none">
+            {ZONES.map((z) => (
+              <path
+                key={z.place.id}
+                d={`M${z.cell.map((p) => p.join(',')).join('L')}Z`}
+                fill={z === zone ? '#ffffff' : 'none'}
+                fillOpacity={0.07}
+                stroke="#ffffff"
+                strokeOpacity={z === zone ? 0.55 : 0.16}
+                strokeWidth={z === zone ? 1.2 / scale : 0.8 / scale}
+                strokeDasharray={`${4 / scale} ${3 / scale}`}
+              />
+            ))}
+          </g>
           {STAGE_FRONTS.map((f) => (
             <path key={f.stage} d={path(f.area)} fill="url(#stage-front)" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="1" strokeDasharray="3 3" />
           ))}
@@ -395,12 +432,12 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
               <circle key={i} cx={h.at[0]} cy={h.at[1]} r={HOTSPOT_RADIUS} fill="#ffa0d1" fillOpacity="0.05" stroke="#ffa0d1" strokeWidth="0.6" strokeDasharray="2.5 2" />
             ) : (
               <g key={i} data-spot={i} className="cursor-pointer" data-tip={`Spot ${i + 1} · near ${h.near.name} · ${h.people} filming · ${standLine(spotStands[i]?.stands[0])}`}>
-                <circle cx={h.at[0]} cy={h.at[1]} r={HOTSPOT_RADIUS} fill="none" stroke="#ffa0d1" strokeWidth={standLevel ? 0.8 : 1.5} strokeDasharray="5 4" />
+                <circle cx={h.at[0]} cy={h.at[1]} r={HOTSPOT_RADIUS} fill="none" stroke="#ffa0d1" strokeOpacity="0.55" strokeWidth={standLevel ? 0.6 : 1} strokeDasharray="4 4" />
                 {/* At stand level the pin moves to the top of its circle, clear of the stands inside. */}
-                <circle cx={h.at[0]} cy={standLevel ? h.at[1] - HOTSPOT_RADIUS : h.at[1]} r={standLevel ? 8 : 13} fill="#ffa0d1" stroke="#000" strokeWidth={standLevel ? 1.2 : 2} />
-                <text x={h.at[0]} y={standLevel ? h.at[1] - HOTSPOT_RADIUS + 3.5 : h.at[1] + 5} textAnchor="middle" className="fill-black font-black" style={{ fontSize: standLevel ? 10 : 14 }}>{i + 1}</text>
+                <circle cx={h.at[0]} cy={standLevel ? h.at[1] - HOTSPOT_RADIUS : h.at[1]} r={standLevel ? 6 : 9} fill="#000" fillOpacity="0.6" stroke="#ffa0d1" strokeWidth={standLevel ? 0.8 : 1.2} />
+                <text x={h.at[0]} y={standLevel ? h.at[1] - HOTSPOT_RADIUS + 2.6 : h.at[1] + 3.8} textAnchor="middle" className="fill-[#ffa0d1] font-bold" style={{ fontSize: standLevel ? 7.5 : 11 }}>{i + 1}</text>
                 {scale > 1.5 && !standLevel && (
-                  <text x={h.at[0]} y={h.at[1] + 30} textAnchor="middle" className="fill-white text-[9px] font-bold">
+                  <text x={h.at[0]} y={h.at[1] + 22} textAnchor="middle" className="fill-white/70 text-[8px] font-bold">
                     {h.people.toLocaleString('en-US')} filming
                   </text>
                 )}
@@ -411,11 +448,11 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
             s.id === openStage ? (
               <g key={s.id}>
                 {openGroups.map((g) => {
-                  const r = 4 + Math.sqrt(g.count) * 0.75;
+                  const r = 3.5 + Math.sqrt(g.count) * 0.6;
                   return (
                     <g key={`${g.at[0]}-${g.at[1]}`} data-tip={`${stages.find((x) => x.id === openStage)?.name ?? 'Stage'} crowd · about ${g.count} filming here`}>
-                      <circle cx={g.at[0]} cy={g.at[1]} r={r} fill="#ffffff" fillOpacity="0.92" stroke="#000" strokeWidth="0.5" />
-                      <text x={g.at[0]} y={g.at[1] + r * 0.32} textAnchor="middle" className="fill-black font-black" style={{ fontSize: Math.max(3.2, r * 0.85) }}>
+                      <circle cx={g.at[0]} cy={g.at[1]} r={r} fill="#000" fillOpacity="0.45" stroke="#ffffff" strokeOpacity="0.75" strokeWidth="0.4" />
+                      <text x={g.at[0]} y={g.at[1] + r * 0.3} textAnchor="middle" className="fill-white font-bold" style={{ fontSize: Math.max(3, r * 0.7) }}>
                         {g.count}
                       </text>
                     </g>
@@ -424,18 +461,18 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
               </g>
             ) : (
               <g key={s.id} data-stage={s.id} className="cursor-pointer" data-tip={`${s.name} · stage crowd, not for sponsors · ${s.people} filming`}>
-                <rect x={s.at[0] - 40} y={s.at[1] - 15} width="80" height="30" rx="15" fill="#ffffff" stroke="#000" strokeWidth="2" />
-                <text x={s.at[0]} y={s.at[1] + 1} textAnchor="middle" className="fill-black text-[14px] font-black">
+                <rect x={s.at[0] - 30} y={s.at[1] - 11} width="60" height="22" rx="11" fill="#000" fillOpacity="0.6" stroke="#ffffff" strokeOpacity="0.7" strokeWidth="1" />
+                <text x={s.at[0]} y={s.at[1] + 0.5} textAnchor="middle" className="fill-white text-[11px] font-bold">
                   {s.people.toLocaleString('en-US')}
                 </text>
-                <text x={s.at[0]} y={s.at[1] + 10} textAnchor="middle" className="fill-[#555] text-[7px] font-bold uppercase tracking-wider">
+                <text x={s.at[0]} y={s.at[1] + 8} textAnchor="middle" className="fill-white/60 text-[5.5px] font-bold uppercase tracking-wider">
                   filming
                 </text>
                 <text
                   x={s.at[0]}
-                  y={s.at[1] + 27}
+                  y={s.at[1] + 21}
                   textAnchor="middle"
-                  className="fill-[#d0d0d0] text-[9px] font-bold"
+                  className="fill-[#bdbdbd] text-[8px] font-bold"
                   style={{ paintOrder: 'stroke', stroke: '#000', strokeWidth: 3, strokeOpacity: 0.75 }}
                 >
                   Stage crowd · not for sponsors
@@ -447,7 +484,8 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
             standCounts.stands
               .filter((c) => c.people > 0 || opened < 0)
               .map((c) => {
-                const r = 4 + Math.sqrt(c.people) * 1.15;
+                const r = 3.5 + Math.sqrt(c.people) * 0.9;
+                const colour = heatColour(c.people / standMax);
                 const picked = c.stand.id === standId;
                 return (
                   <g
@@ -457,16 +495,16 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
                     opacity={c.people ? 1 : 0.45}
                     data-tip={`${c.stand.name} · ${c.stand.sponsor ? `sponsored by ${c.stand.sponsor}` : 'free for a sponsor'} · ${c.people} filming`}
                   >
-                    <circle cx={c.at[0]} cy={c.at[1]} r={r} fill={heatColour(c.people / standMax)} fillOpacity="0.9" stroke={picked ? '#fff' : '#000'} strokeWidth={picked ? 1.2 : 0.6} />
-                    <text x={c.at[0]} y={c.at[1] + r * 0.3} textAnchor="middle" className="fill-black font-black" style={{ fontSize: Math.max(3.5, r * 0.8) }}>
+                    <circle cx={c.at[0]} cy={c.at[1]} r={r} fill={colour} fillOpacity="0.22" stroke={picked ? '#fff' : colour} strokeOpacity={picked ? 1 : 0.85} strokeWidth={picked ? 0.9 : 0.5} />
+                    <text x={c.at[0]} y={c.at[1] + r * 0.28} textAnchor="middle" className="font-bold" fill={colour} style={{ fontSize: Math.max(3, r * 0.7) }}>
                       {c.people}
                     </text>
                     <text
                       x={c.at[0]}
                       y={c.at[1] + r + 5}
                       textAnchor="middle"
-                      className="fill-white font-bold"
-                      style={{ fontSize: 4.2, paintOrder: 'stroke', stroke: '#000', strokeWidth: 1.2, strokeOpacity: 0.8 }}
+                      className="fill-white/75 font-bold"
+                      style={{ fontSize: 3.6, paintOrder: 'stroke', stroke: '#000', strokeWidth: 1.2, strokeOpacity: 0.8 }}
                     >
                       {c.stand.sponsor ? `${c.stand.name} · ${c.stand.sponsor}` : c.stand.name}
                     </text>
@@ -578,7 +616,7 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
   );
 }
 
-/** The site plan: sea, beach, grounds, lawns, walks, buildings and labels. Drawn once. */
+/** The site plan: sea, grounds, lawns, walks, buildings and labels. Drawn once. */
 const BaseMap = memo(function BaseMap() {
   const label = (p: Pt, text: string, size = 10) => {
     const [x, y] = view(p);
@@ -592,7 +630,6 @@ const BaseMap = memo(function BaseMap() {
   return (
     <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="absolute inset-0 size-full" aria-hidden>
       <rect width={VIEW_W} height={VIEW_H} fill="#0d0f0d" />
-      <path d={path(SITE.beach)} fill="#1c1a15" />
       <path d={path(SITE.sea)} fill="#0b1720" />
       {[0.25, 0.55, 0.85].map((y) => {
         const [x, vy] = view([0.975, y]);
@@ -622,9 +659,8 @@ const BaseMap = memo(function BaseMap() {
         const [x, y] = view([0.976, 0.5]);
         return <text x={x} y={y} transform={`rotate(-90 ${x} ${y})`} textAnchor="middle" className="fill-[#4d6b80] text-[11px] font-bold uppercase tracking-[0.3em]">Black Sea</text>;
       })()}
-      {label([0.925, 0.06], 'Beach', 11)}
       {label([0.62, 0.95], 'Str. Henri Coandă', 10)}
-      {PLACES.filter((p) => !['stage', 'beach', 'camping'].includes(p.kind)).map((p) => {
+      {PLACES.filter((p) => !['stage', 'camping'].includes(p.kind)).map((p) => {
         const [x, y] = view(p.at);
         return (
           <g key={p.id}>

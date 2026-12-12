@@ -253,7 +253,6 @@ export const AREAS = [
   { id: 'food', label: 'Food & bars' },
   { id: 'fun', label: 'Rides & fun' },
   { id: 'sponsors', label: 'Sponsor booths' },
-  { id: 'beach', label: 'Beach' },
   { id: 'edges', label: 'Camping & gates' },
   { id: 'walks', label: 'On the move' },
 ] as const;
@@ -261,7 +260,7 @@ export type AreaId = (typeof AREAS)[number]['id'];
 
 const AREA_OF_KIND: Record<Place['kind'], AreaId> = {
   stage: 'stages', food: 'food', bar: 'food', fun: 'fun', park: 'fun',
-  sponsor: 'sponsors', beach: 'beach', camping: 'edges', entrance: 'edges',
+  sponsor: 'sponsors', camping: 'edges', entrance: 'edges',
 };
 
 /**
@@ -275,7 +274,7 @@ export function areaOf(s: Spot): AreaId {
   for (const p of PLACES) {
     if (p.kind === 'stage') continue;
     const [px, py] = view(p.at);
-    // Measured in the place's own spread, so a wide beach reaches further than a small booth.
+    // Measured in the place's own spread, so a wide park reaches further than a small booth.
     const d = Math.hypot((s[0] - px) / (p.spread[0] * LOOSE), (s[1] - py) / (p.spread[1] * LOOSE));
     if (d < closest) {
       closest = d;

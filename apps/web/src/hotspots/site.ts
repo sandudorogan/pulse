@@ -5,7 +5,7 @@
 /** A point as a fraction of the official map: x from its left edge, y from its top. */
 export type Pt = readonly [number, number];
 
-/** The part of the official map shown: the festival grounds, camping and the beach. */
+/** The part of the official map shown: the festival grounds and camping, up to the sea. */
 const CROP = { x: 0.37, y: 0.08, w: 0.62, h: 0.87 };
 /** The official map is 3840 × 2016; the drawing keeps its proportions. */
 export const VIEW_W = 1000;
@@ -19,7 +19,7 @@ export const view = ([x, y]: Pt): [number, number] => [
 
 export const path = (points: Pt[]) => `M${points.map((p) => view(p).map((n) => n.toFixed(1)).join(' ')).join(' L')} Z`;
 
-export type PlaceKind = 'stage' | 'bar' | 'food' | 'fun' | 'sponsor' | 'beach' | 'camping' | 'entrance' | 'park';
+export type PlaceKind = 'stage' | 'bar' | 'food' | 'fun' | 'sponsor' | 'camping' | 'entrance' | 'park';
 
 export interface Place {
   id: string;
@@ -47,8 +47,6 @@ export const PLACES: Place[] = [
   { id: 'zipline', name: 'Lidl zipline', kind: 'sponsor', at: [0.614, 0.575], weight: 0.03, spread: [16, 16] },
   { id: 'reptile', name: 'Reptile expo', kind: 'fun', at: [0.514, 0.542], weight: 0.02, spread: [14, 14] },
   { id: 'lidl', name: 'Lidl booth', kind: 'sponsor', at: [0.877, 0.405], weight: 0.03, spread: [14, 14] },
-  { id: 'beachN', name: 'Beach, north', kind: 'beach', at: [0.925, 0.33], weight: 0.04, spread: [12, 110] },
-  { id: 'beachS', name: 'Beach, south', kind: 'beach', at: [0.922, 0.7], weight: 0.04, spread: [12, 110] },
   { id: 'camping', name: 'Camping', kind: 'camping', at: [0.6, 0.14], weight: 0.03, spread: [170, 26] },
   { id: 'gateW', name: 'Main entrance', kind: 'entrance', at: [0.41, 0.215], weight: 0.025, spread: [14, 14] },
   { id: 'gateE', name: 'Beach entrance', kind: 'entrance', at: [0.845, 0.865], weight: 0.025, spread: [14, 14] },
@@ -63,7 +61,6 @@ export const STAGE_FRONTS: { stage: string; area: Pt[] }[] = [
 /** The ground, roads and buildings of the drawing. */
 export const SITE = {
   sea: [[0.952, 0], [1, 0], [1, 1], [0.946, 1], [0.95, 0.8], [0.944, 0.6], [0.953, 0.4], [0.947, 0.2]] as Pt[],
-  beach: [[0.9, 0], [0.952, 0], [0.947, 0.2], [0.953, 0.4], [0.944, 0.6], [0.95, 0.8], [0.946, 1], [0.895, 1]] as Pt[],
   grounds: [
     [0.395, 0.195], [0.62, 0.2], [0.8, 0.225], [0.88, 0.27], [0.886, 0.89], [0.62, 0.9], [0.44, 0.905], [0.392, 0.82], [0.39, 0.3],
   ] as Pt[],
@@ -172,10 +169,6 @@ export const STANDS: Stand[] = [
   { id: 'reptile', name: 'Reptile expo', sponsor: null, at: [0.514, 0.542] },
   { id: 'lidl-booth', name: 'Lidl booth', sponsor: 'Lidl', at: [0.877, 0.4] },
   { id: 'padel', name: 'Padel court', sponsor: 'Lidl', at: [0.868, 0.432] },
-  { id: 'beach-bar-n', name: 'Beach bar north', sponsor: null, at: [0.92, 0.3] },
-  { id: 'sunset', name: 'Sunset deck', sponsor: null, at: [0.926, 0.38] },
-  { id: 'beach-bar-s', name: 'Beach bar south', sponsor: null, at: [0.92, 0.66] },
-  { id: 'basketball', name: 'Basketball court', sponsor: 'BT', at: [0.916, 0.74] },
   { id: 'showers', name: 'Camping showers', sponsor: null, at: [0.55, 0.14] },
   { id: 'camp-shop', name: 'Camping shop', sponsor: null, at: [0.65, 0.14] },
   { id: 'wristbands', name: 'Wristband desk', sponsor: null, at: [0.41, 0.205] },
@@ -187,3 +180,64 @@ export const STANDS: Stand[] = [
   { id: 'arena-merch', name: 'Arena merch', sponsor: null, at: [0.737, 0.765] },
   { id: 'central-bar', name: 'Central Stage bar', sponsor: null, at: [0.752, 0.37] },
 ];
+
+export interface Zone {
+  place: Place;
+  /** The zone's outline in drawing units, before it is cut to the festival's ground. */
+  cell: [number, number][];
+}
+
+/**
+ * The site split in areas, one per place: each takes the ground nearer to it than to any other
+ * place. Drawn cut to the grounds and the camping, and used to name the area under the pointer.
+ */
+export const ZONES: Zone[] = PLACES.map((place) => {
+  const [px, py] = view(place.at);
+  let cell: [number, number][] = [[0, 0], [VIEW_W, 0], [VIEW_W, VIEW_H], [0, VIEW_H]];
+  for (const other of PLACES) {
+    if (other === place) continue;
+    const [qx, qy] = view(other.at);
+    // Keep the side of the line halfway between the two places that is nearer to this one.
+    const a = qx - px;
+    const b = qy - py;
+    const c = (qx * qx + qy * qy - px * px - py * py) / 2;
+    cell = clipHalf(cell, a, b, c);
+  }
+  return { place, cell };
+});
+
+/** A convex polygon cut to the half where a·x + b·y <= c. */
+function clipHalf(poly: [number, number][], a: number, b: number, c: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    const fp = a * p[0] + b * p[1] - c;
+    const fq = a * q[0] + b * q[1] - c;
+    if (fp <= 0) out.push(p);
+    if (fp * fq < 0) {
+      const t = fp / (fp - fq);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  }
+  return out;
+}
+
+/** The festival's own ground: the grounds and the camping. */
+export const onSite = (p: readonly [number, number]) => inside(p, SITE.grounds) || inside(p, SITE.camping);
+
+/** The zone a point is in, or null off the festival's ground. */
+export function zoneAt(p: readonly [number, number]): Zone | null {
+  if (!onSite(p)) return null;
+  let best = ZONES[0]!;
+  let closest = Infinity;
+  for (const z of ZONES) {
+    const [x, y] = view(z.place.at);
+    const d = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+    if (d < closest) {
+      closest = d;
+      best = z;
+    }
+  }
+  return best;
+}
