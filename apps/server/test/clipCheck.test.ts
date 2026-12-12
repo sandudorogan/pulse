@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { startServer, type RunningServer } from '../src/server';
-import { createClaudeVision, type Verdict, type Vision } from '../src/vision';
+import { createDeepInfraVision, MODEL, type Verdict, type Vision } from '../src/vision';
 
 const KEY = 'test-key';
 const dir = mkdtempSync(join(tmpdir(), 'pulse-check-'));
@@ -113,12 +113,6 @@ describe('clip check', () => {
     expect(await checked()).toMatchObject({ status: 'rejected', rejectReasons: ['blurry', 'offensive'] });
   });
 
-  test('leaves a refusal to a person', async () => {
-    const { prompt } = await boot(async () => 'refused');
-    await upload(prompt, videos.good);
-    expect((await checked()).status).toBe('review');
-  });
-
   test('tries three times, then leaves it to a person', async () => {
     let tries = 0;
     const { prompt } = await boot(async () => {
@@ -166,47 +160,46 @@ describe('clip check', () => {
   });
 });
 
-describe('claude vision', () => {
-  const answer = (stop_reason: string, content: unknown[]) => ({
-    id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason,
-    stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 },
+describe('deepinfra vision', () => {
+  const answer = (finish_reason: string, content: string) => ({
+    choices: [{ index: 0, finish_reason, message: { role: 'assistant', content } }],
   });
 
-  async function ask(reply: unknown) {
+  async function ask(reply: unknown, status = 200) {
     let sent: Record<string, any> = {};
-    let beta = '';
+    let auth = '';
     const fake = Bun.serve({
       port: 0,
       async fetch(req) {
         sent = (await req.json()) as Record<string, any>;
-        beta = req.headers.get('anthropic-beta') ?? '';
-        return Response.json(reply);
+        auth = req.headers.get('authorization') ?? '';
+        return Response.json(reply, { status });
       },
     });
     try {
-      const vision = createClaudeVision('test', `http://localhost:${fake.port}`);
+      const vision = createDeepInfraVision('test', `http://localhost:${fake.port}`);
       const result = await vision([new Uint8Array([1, 2, 3])], new AbortController().signal);
-      return { result, sent, beta };
+      return { result, sent, auth };
     } finally {
       await fake.stop(true);
     }
   }
 
   test('sends the frames with a schema and reads the answer', async () => {
-    const { result, sent, beta } = await ask(answer('end_turn', [{ type: 'text', text: JSON.stringify(fine) }]));
+    const { result, sent, auth } = await ask(answer('stop', JSON.stringify(fine)));
     expect(result).toEqual(fine);
-    expect(sent).toMatchObject({ model: 'claude-opus-5-5', fallbacks: 'default' });
-    expect(sent.output_config).toMatchObject({ effort: 'low', format: { type: 'json_schema' } });
-    expect(sent.output_config.format.schema.additionalProperties).toBe(false);
-    expect(sent.messages[0].content[0]).toMatchObject({ type: 'image', source: { data: 'AQID' } });
-    expect(beta).toContain('server-side-fallback-2026-07-01');
-  });
-
-  test('reports a refusal', async () => {
-    expect((await ask(answer('refusal', []))).result).toBe('refused');
+    expect(auth).toBe('Bearer test');
+    expect(sent).toMatchObject({ model: MODEL, reasoning_effort: 'none' });
+    expect(sent.response_format).toMatchObject({ type: 'json_schema', json_schema: { strict: true } });
+    expect(sent.response_format.json_schema.schema.additionalProperties).toBe(false);
+    expect(sent.messages[1].content[0].image_url.url).toBe('data:image/jpeg;base64,AQID');
   });
 
   test('treats a cut-off answer as a failed attempt', async () => {
-    await expect(ask(answer('max_tokens', [{ type: 'text', text: '{"usable":' }]))).rejects.toThrow('max_tokens');
+    await expect(ask(answer('length', '{"usable":'))).rejects.toThrow('length');
+  });
+
+  test('treats an API error as a failed attempt', async () => {
+    await expect(ask({ detail: 'bad key' }, 401)).rejects.toThrow('DeepInfra 401');
   });
 });

@@ -44,9 +44,9 @@ Every upload is checked, two at a time. A restart picks up the unfinished ones.
 
 1. No picture, or shorter than 2 s: rejected, `too_short`.
 2. More than 80 % black: rejected, `too_dark`.
-3. With `ANTHROPIC_API_KEY` in `.env`, three frames of the clip go to Claude (`claude-opus-5-5`), which answers kept or rejected with reasons. Frames of real people leave the server here, and each clip costs roughly a few cents at most.
+3. With `DEEPINFRA_API_KEY` in `.env`, three frames of the clip go to `Qwen/Qwen4-35B-A3B` on DeepInfra, which answers kept or rejected with reasons. Frames of real people leave the server here. Each clip costs about $0.0001.
 
-Without the key, clips that pass steps 1 and 2 are marked `review` for a person to decide. So are clips the model declines or fails on three times. An editor's Keep or Reject is never overwritten.
+Without the key, clips that pass steps 1 and 2 are marked `review` for a person to decide. So are clips the model fails on three times. An editor's Keep or Reject is never overwritten.
 
 ## Cloudflare quick tunnel
 

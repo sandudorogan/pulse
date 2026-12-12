@@ -172,11 +172,10 @@ Job type `clip_check`. Two run at a time, and their state is kept in `jobs` so a
 1. `ffprobe` reads duration and streams. No video stream, or under 2 s: `rejected`, reason `too_short`.
 2. `ffmpeg` cuts three frames at 10 %, 50 % and 90 % of the clip, 512 px wide. The middle one is the thumbnail.
 3. `ffmpeg` with `blackdetect` and `signalstats` gives the share of black time and the average brightness. Over 80 % black: `rejected`, reason `too_dark`. Brightness is stored for sorting.
-4. Claude vision looks at the three frames: `@anthropic-ai/sdk`, model `claude-opus-5-5`, low effort, structured output. Fields: `usable`, `offensive`, `reasons` (dark, blurry, shaky, covered lens, offensive, other), `description` (15 words at most), `tags`.
-5. `usable` and not `offensive`: `kept`. Otherwise `rejected` with the reasons. A refusal, or three failed attempts: `review`.
+4. A DeepInfra vision model looks at the three frames: `Qwen/Qwen4-35B-A3B` through the OpenAI-compatible endpoint, reasoning off, JSON schema output. Fields: `usable`, `offensive`, `reasons` (dark, blurry, shaky, covered lens, offensive, other), `description` (15 words at most), `tags`.
+5. `usable` and not `offensive`: `kept`. Otherwise `rejected` with the reasons. Three failed attempts: `review`.
 
 - The API key lives only in the server's environment.
-- Write the call from the `claude-api` skill's TypeScript guide: structured outputs, no forced tool choice, and check `stop_reason` before reading the content.
 - The editor labels these results as an AI check (rule 9.2).
 - Keep the model call behind one function. The Plan leaves open moving this check to DeepInfra, so that the build needs one provider.
 
@@ -204,7 +203,7 @@ Job type `segment_remux`.
 
 ### Environment
 
-In `.env`, never committed, with a `.env.example` beside it: `PORT`, `PUBLIC_URL`, `PULSE_KEY`, `DATA_DIR`, `FCM_SERVICE_ACCOUNT`, `ANTHROPIC_API_KEY`.
+In `.env`, never committed, with a `.env.example` beside it: `PORT`, `PUBLIC_URL`, `PULSE_KEY`, `DATA_DIR`, `FCM_SERVICE_ACCOUNT`, `DEEPINFRA_API_KEY`.
 
 ### Network
 
@@ -513,8 +512,7 @@ Dual camera, SMPTE timecode, promo collage, heatmap and map view, raffle draw, g
 
 - **Firebase:** a project with the Android app added, `google-services.json` and a service-account key.
 - **Apple:** an Apple ID signed in to Xcode on the Mac. A free account is enough. Its builds stop working after 7 days, so build the iPhone app on Saturday.
-- **Anthropic:** an API key for the clip check.
 - **On the server:** Docker with Compose, and a clock synced with NTP. The image carries `ffmpeg` and `ffprobe`.
 - **Master iPhone:** a second iPhone on iOS 16.4 or newer, with tripod, power bank and free storage.
-- **DeepInfra:** an account, a scoped token for the vision model with a spending limit, and a photo of a real festival program to test with.
+- **DeepInfra:** an account, a scoped token for the vision models with a spending limit, and a photo of a real festival program to test with.
 - **Hand-in (rule 5.2):** `docs/libraries.md` with every library and AI tool used, and a note of what was AI-generated. Keep it up to date while building.

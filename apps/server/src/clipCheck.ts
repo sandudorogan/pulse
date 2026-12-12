@@ -91,7 +91,6 @@ export function createClipChecker({ store, hub, dataDir, vision, retryDelayMs = 
     if (!vision) return { status: 'review' };
 
     const answer = await vision(await frames(path, clipId, info.seconds), stopping.signal);
-    if (answer === 'refused') return { status: 'review' };
     const { description, tags } = answer;
     if (answer.usable && !answer.offensive) return { status: 'kept', description, tags };
     const reasons = new Set<RejectReason>(answer.reasons);
