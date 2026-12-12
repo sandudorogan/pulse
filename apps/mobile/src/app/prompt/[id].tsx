@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import { CameraView, type CameraType, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import {
   LATE_AFTER_SECONDS, RECORD_MAX_SECONDS, RECORD_MIN_SECONDS, VIDEO, type PromptMessage,
 } from '@pulse/shared';
@@ -25,6 +25,8 @@ type Phase = 'loading' | 'countdown' | 'ready' | 'recording' | 'done' | 'expired
 const RING = 48; // 84 pt ring plus room for the 6 pt arc
 const STROKE = 6;
 const CIRC = 2 * Math.PI * (RING - STROKE / 2);
+/** Share of the screen height the finger travels, while holding, to go from no zoom to full zoom. */
+const ZOOM_TRAVEL = 0.45;
 
 export default function PromptScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -46,6 +48,12 @@ export default function PromptScreen() {
   const zeroBuzzed = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(!!stored || free);
+  const [facing, setFacing] = useState<CameraType>('back');
+  const [zoom, setZoom] = useState(0);
+  // While the finger holds the screen: sliding it up zooms in, sliding back down zooms out (as in Instagram).
+  const holding = useRef(false);
+  const drag = useRef({ y: 0, zoom: 0 });
+  const { height } = useWindowDimensions();
 
   // Mark this screen open, ack "opened", and load the prompt if we came from a link.
   useEffect(() => {
@@ -161,7 +169,25 @@ export default function PromptScreen() {
   }
 
   function stopRecording() {
+    holding.current = false;
     if (recording) camRef.current?.stopRecording();
+  }
+
+  function onTouchStart(e: GestureResponderEvent) {
+    drag.current = { y: e.nativeEvent.pageY, zoom };
+  }
+
+  function onTouchMove(e: GestureResponderEvent) {
+    if (!holding.current) return;
+    const next = drag.current.zoom + (drag.current.y - e.nativeEvent.pageY) / (height * ZOOM_TRAVEL);
+    const clamped = Math.round(Math.min(1, Math.max(0, next)) * 100) / 100;
+    if (clamped !== zoom) setZoom(clamped);
+  }
+
+  function flip() {
+    setZoom(0);
+    setFacing((f) => (f === 'back' ? 'front' : 'back'));
+    void Haptics.selectionAsync().catch(() => {});
   }
 
   const showCamera = !!camPerm?.granted && (phase === 'countdown' || phase === 'ready' || phase === 'recording' || phase === 'done');
@@ -170,12 +196,20 @@ export default function PromptScreen() {
 
   return (
     // Holding anywhere on the screen records (design spec 7.3).
-    <Pressable style={s.screen} onPressIn={startRecording} onPressOut={stopRecording} disabled={!holdable || !cameraReady}>
+    <Pressable
+      style={s.screen}
+      onPressIn={() => { holding.current = true; void startRecording(); }}
+      onPressOut={stopRecording}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      disabled={!holdable || !cameraReady}
+    >
       {showCamera && (
         <CameraView
           ref={camRef}
           style={StyleSheet.absoluteFill}
-          facing="back"
+          facing={facing}
+          zoom={zoom}
           mode="video"
           videoQuality={VIDEO.quality}
           videoBitrate={VIDEO.bitrate}
@@ -231,10 +265,29 @@ export default function PromptScreen() {
           <View style={st.bottom}>
             {toast && <Text style={[st.recPill, st.recText, { marginBottom: theme.space.md }]}>{toast}</Text>}
             {(phase === 'ready' || phase === 'countdown') && <Text style={[s.body, st.recPill, { fontWeight: '800', marginBottom: theme.space.md }]}>{phase === 'countdown' ? 'Hold to start now' : 'Hold to film · 10 s max'}</Text>}
-            <HoldTarget
-              phase={phase}
-              progress={elapsed / (RECORD_MAX_SECONDS * 1000)}
-            />
+            <View style={st.controls}>
+              {(phase === 'ready' || phase === 'countdown') && showCamera && (
+                <Pressable
+                  onPress={flip}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel={facing === 'back' ? 'Switch to the front camera' : 'Switch to the back camera'}
+                  style={({ pressed }) => [st.flip, pressed && { opacity: 0.7 }]}
+                >
+                  <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke={theme.color.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                    <Path d="M20 7h-3l-1.5-2h-7L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1Z" />
+                    <Path d="M9.5 11.5a3 3 0 0 1 5.2-1.2M14.5 14.5a3 3 0 0 1-5.2 1.2M15 9v1.5h-1.5M9 17v-1.5h1.5" />
+                  </Svg>
+                </Pressable>
+              )}
+              <HoldTarget
+                phase={phase}
+                progress={elapsed / (RECORD_MAX_SECONDS * 1000)}
+              />
+              {zoom > 0 && (phase === 'recording' || phase === 'ready' || phase === 'countdown') && (
+                <Text style={[st.zoom, st.recPill, st.recText]}>Zoom {Math.round(zoom * 100)}%</Text>
+              )}
+            </View>
           </View>
         )}
       </SafeAreaView>
@@ -297,6 +350,12 @@ const st = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: theme.space.lg, gap: theme.space.sm },
   countdown: { color: theme.color.text, fontSize: theme.font.countdown, fontWeight: '900', fontVariant: ['tabular-nums'] },
   bottom: { alignItems: 'center', paddingBottom: theme.space.xl },
+  controls: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  flip: {
+    position: 'absolute', left: theme.space.xl, width: 52, height: 52, borderRadius: 26,
+    backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center',
+  },
+  zoom: { position: 'absolute', right: theme.space.xl },
   inner: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.color.accent, alignItems: 'center', justifyContent: 'center' },
   innerRec: { width: 34, height: 34, borderRadius: 8, backgroundColor: theme.color.accent },
   innerDone: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.color.accent },
