@@ -84,6 +84,9 @@ object CountdownNotifier {
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setOnlyAlertOnce(true)
+      // Android 12+ holds a foreground service's notification back for up to 10 s, which is the whole
+      // countdown: the buzzes ran with nothing on screen until "Film now". Show it at once.
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .setContentIntent(openIntent(ctx, p.promptId))
       // Step C: ask for promotion to a Live Update (Android 16+). Ignored elsewhere.
       .setRequestPromotedOngoing(true)
