@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { router, useIsFocused } from 'expo-router';
 import type { ScheduleSlot } from '@pulse/shared';
+import { groupClips } from './groupClips';
 import { api, scheduleEvents } from './session';
 import { useStore } from './state';
 import { readJsonArray, writeJson } from './storage';
@@ -60,13 +61,10 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   const { top, bottom } = useSafeAreaInsets();
   const slots = useSchedule();
   const clips = useClips();
-  function eventFor(clip: QueuedClip) {
-    const active = slots.filter(s => s.startsAt <= clip.recordedAt && clip.recordedAt < s.endsAt);
-    return active.length === 1 ? active[0] : active.find(s => s.stage === clip.label);
-  }
+  const { groups, standalone } = useMemo(() => groupClips(slots, clips), [slots, clips]);
   const rows = [
-    ...slots.map((slot) => ({ key: 'slot-' + slot.id, at: slot.startsAt, slot })),
-    ...clips.map((clip) => ({ key: 'clip-' + clip.id, at: clip.recordedAt, clip })),
+    ...Array.from(groups, ([slot, videos]) => ({ key: 'slot-' + slot.id, at: slot.startsAt, slot, videos })),
+    ...standalone.map((clip) => ({ key: 'clip-' + clip.id, at: clip.recordedAt, clip })),
     { key: 'now', at: now },
   ].sort((a, b) => a.at - b.at);
 
@@ -85,8 +83,8 @@ export default function Timeline({ now, children }: { now: number; children: Rea
         <View>
           {(index === 0 || day.format(item.at) !== day.format(rows[index - 1].at)) &&
             <Text style={[s.dim, { marginBottom: space.sm }]}>{day.format(item.at)}</Text>}
-          {'slot' in item ? <Slot slot={item.slot} active={item.at <= now && now < item.slot.endsAt} />
-            : 'clip' in item ? <Clip clip={item.clip} event={eventFor(item.clip)} />
+          {'slot' in item ? <Slot slot={item.slot} videos={item.videos} active={item.at <= now && now < item.slot.endsAt} />
+            : 'clip' in item ? <Clip clip={item.clip} />
             : <View style={[s.row, { paddingLeft: space.gap }]}>
                 <Stamp at={now} />
                 <Text style={[styles.title, { color: color.accent }]}>Now</Text>
@@ -110,7 +108,7 @@ function Stamp({ at, end, guessed }: { at: number; end?: number; guessed?: boole
   );
 }
 
-function Slot({ slot, active }: { slot: ScheduleSlot; active: boolean }) {
+function Slot({ slot, videos, active }: { slot: ScheduleSlot; videos: QueuedClip[]; active: boolean }) {
   return (
     <Card style={[styles.slot, active && { borderColor: color.accent }]}>
       <View style={s.row}>
@@ -118,6 +116,19 @@ function Slot({ slot, active }: { slot: ScheduleSlot; active: boolean }) {
         <Text style={styles.stage}>{slot.stage}</Text>
       </View>
       <Text style={s.title}>{slot.artist}</Text>
+      {videos.length > 0 && (
+        <>
+          <Text style={s.dim}>{videos.length === 1 ? '1 video' : `${videos.length} videos`}</Text>
+          <FlatList
+            horizontal
+            data={videos}
+            initialNumToRender={3}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: space.sm }}
+            renderItem={({ item }) => <Clip clip={item} event={slot} />}
+          />
+        </>
+      )}
     </Card>
   );
 }
@@ -148,18 +159,18 @@ function Clip({ clip, event }: { clip: QueuedClip; event?: ScheduleSlot }) {
   }, [fileUri, durationMs]);
 
   const seconds = Math.round(durationMs / 1000);
-  const title = event?.artist ?? label;
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Play video ${title}, ${seconds} seconds`}
+      accessibilityLabel={`Play video ${event?.artist ?? label} at ${time(clip.recordedAt)}, ${seconds} seconds`}
       onPress={() => router.push({ pathname: '/clip/[id]', params: { id: clip.id } })}
-      style={({ pressed }) => [styles.clip, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [styles.clip, event && styles.thumbnail, pressed && { opacity: 0.8 }]}
     >
       {frame && <Image source={frame} style={StyleSheet.absoluteFill} />}
       <Stamp at={clip.recordedAt} />
       <View style={s.row}>
-        {!!title && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{title}</Text>}
+        {!event && !!label && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{label}</Text>}
         <Text style={[styles.caption, styles.duration]}>{clip.late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
       </View>
     </Pressable>
@@ -181,6 +192,7 @@ const styles = StyleSheet.create({
     aspectRatio: 1.8, backgroundColor: color.surfaceHigh, borderRadius: radius.md, overflow: 'hidden',
     justifyContent: 'space-between', padding: space.gap,
   },
+  thumbnail: { width: 144, aspectRatio: 1.3, padding: space.sm, borderRadius: radius.sm },
   caption: {
     backgroundColor: color.scrim, borderRadius: radius.sm, overflow: 'hidden',
     paddingHorizontal: space.sm, paddingVertical: space.xs, flexShrink: 1,
