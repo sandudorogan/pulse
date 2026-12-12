@@ -281,13 +281,19 @@ export function openStore(path: string) {
       const sql = `SELECT * FROM clips ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${order}, id`;
       return db.query<ClipRow, (string | number)[]>(sql).all(...args).map(toClip);
     },
-    /** A person's Keep or Reject that came first is left alone. */
+    /** A person's Keep or Reject that came first is left alone, but the model's description
+     * and tags are saved either way, so search and the clip view still have them. */
     setClipCheck(id: string, check: ClipCheck): void {
-      const ai = check.description === undefined ? null : JSON.stringify({ description: check.description, tags: check.tags });
-      db.query(`
-        UPDATE clips SET status = ?1, reject_reason = ?2, ai_json = ?3
-        WHERE id = ?4 AND status = 'uploaded'
-      `).run(check.status, check.reasons ? JSON.stringify(check.reasons) : null, ai, id);
+      db.transaction(() => {
+        db.query(`
+          UPDATE clips SET status = ?1, reject_reason = ?2
+          WHERE id = ?3 AND status = 'uploaded'
+        `).run(check.status, check.reasons ? JSON.stringify(check.reasons) : null, id);
+        if (check.description !== undefined) {
+          db.query('UPDATE clips SET ai_json = ? WHERE id = ?')
+            .run(JSON.stringify({ description: check.description, tags: check.tags }), id);
+        }
+      })();
     },
     setClipBrightness(id: string, brightness: number): void {
       db.query('UPDATE clips SET brightness = ? WHERE id = ?').run(brightness, id);
