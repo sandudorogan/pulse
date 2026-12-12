@@ -34,7 +34,8 @@ export function startServer(options: ServerOptions): RunningServer {
   const dispatcher = createDispatcher(store, hub, push);
   const checker = createClipChecker({ store, hub, dataDir, vision, retryDelayMs });
   const app = createApp({ key, store, hub, dispatcher, checker, dataDir, webDir });
-  const server = Bun.serve({ port, fetch: app.fetch, websocket });
+  // Stage videos uploaded from the editor are whole recordings, larger than Bun's 128 MB default.
+  const server = Bun.serve({ port, fetch: app.fetch, websocket, maxRequestBodySize: 2 * 1024 ** 3 });
   const pinger = setInterval(() => hub.ping(), PING_EVERY_MS);
   checker.start();
 
