@@ -53,13 +53,7 @@ export function Analytics() {
   return (
     <Shell title="Analytics" now={now} error={error}>
       <main className="mx-auto w-full max-w-6xl space-y-8 p-6">
-        <div className="top-16 z-[5] -mx-6 flex flex-wrap items-center justify-between gap-3 bg-base/80 px-6 py-3 backdrop-blur-xl md:sticky">
-          <p className="flex items-center gap-3 text-muted">
-            <span className="flex items-center gap-2 font-bold text-live">
-              <span className="size-2.5 animate-pulse rounded-full bg-live" aria-hidden /> Live
-            </span>
-            <span>What is happening at the festival, {win.words}. Everything below follows this choice.</span>
-          </p>
+        <div className="top-16 z-[5] -mx-6 flex flex-wrap items-center gap-x-5 gap-y-2 bg-base/80 px-6 py-3 backdrop-blur-xl md:sticky">
           <div role="group" aria-label="Time window" className="flex gap-1 rounded-full border border-line bg-panel p-1 text-sm font-bold">
             {WINDOWS.map((w) => (
               <button
@@ -73,12 +67,19 @@ export function Analytics() {
               </button>
             ))}
           </div>
+          <p className="flex min-w-0 items-center gap-3 text-muted">
+            <span className="flex items-center gap-2 font-bold text-live">
+              <span className="size-2.5 animate-pulse rounded-full bg-live" aria-hidden /> Live
+            </span>
+            {/* The same words for every choice, so nothing moves when the choice changes. */}
+            <span>What is happening at the festival. Everything below follows the time you pick.</span>
+          </p>
         </div>
 
         <section aria-labelledby="numbers" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-4">
           <h2 id="numbers" className="sr-only">The main numbers</h2>
           <Tile value={n(night.people)} label="People taking part" note="Phones on site that said yes to Pulse." />
-          <Tile value={n(clips.length)} label="Videos filmed" note={`Every short video sent to us, ${win.words}.`} />
+          <Tile value={n(clips.length)} label="Videos filmed" note="Every short video sent to us in this time." />
           <Tile
             value={outOf10(filmedForAlert, sent)}
             label="Filmed when asked"
@@ -104,7 +105,7 @@ export function Analytics() {
             label="Filmed without an alert"
             note="People who pressed the camera button on their own. A sign that something exciting was happening."
           />
-          <Tile value={n(prompts.length)} label="Alerts sent" note={`Moments the crowd was asked to film, ${win.words}.`} />
+          <Tile value={n(prompts.length)} label="Alerts sent" note="Moments the crowd was asked to film in this time." />
         </section>
 
         <Hotspots prompts={prompts} clips={clips} from={from} now={second} words={win.words} />
