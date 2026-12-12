@@ -12,6 +12,7 @@ For hand-in (hackathon rule 5.2). Update it in the same round as a new dependenc
 | zod | Checking requests | MIT |
 | react, react-dom | Web pages | MIT |
 | hls.js | Playing the master feed | Apache-2.0 |
+| @fontsource-variable/inter (Inter) | Web font | OFL-1.1 |
 | tailwindcss, @tailwindcss/vite | Styling | MIT |
 | vite, @vitejs/plugin-react | Web build | MIT |
 | typescript | Type checking | Apache-2.0 |
@@ -26,6 +27,10 @@ All MIT:
 - expo-battery, expo-crypto, expo-haptics, expo-image-manipulator, expo-screen-orientation, expo-secure-store
 - react, react-native, react-native-safe-area-context, react-native-screens, react-native-svg
 - eslint, eslint-config-expo
+
+## Third-party brand assets
+
+The NIBIRU logo (`docs/design/reference/nibiru-logo.svg`, copied into `apps/web/src/assets`) belongs to NIBIRU. Remove it before the repo goes public unless they allow it.
 
 ## Programs and services
 
