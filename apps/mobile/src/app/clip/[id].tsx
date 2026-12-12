@@ -1,4 +1,5 @@
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Alert, Animated, PanResponder, Pressable, StyleSheet, Text, useAnimatedValue, useWindowDimensions, View } from 'react-native';
 import { useEvent } from 'expo';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -10,19 +11,53 @@ import { useClips } from '../../uploads';
 
 const { color, radius, space } = theme;
 
+function close() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/');
+}
+
 export default function ClipViewer() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const clip = useClips().find(c => c.id === id);
+  const [current, setCurrent] = useState(id);
+  const clips = useClips();
+  const timeline = useMemo(() => [...clips].sort((a, b) => a.recordedAt - b.recordedAt), [clips]);
+  const index = timeline.findIndex(c => c.id === current);
+  const { height } = useWindowDimensions();
+  const offset = useAnimatedValue(0);
+  const swipe = useMemo(() => {
+    function settle() {
+      Animated.timing(offset, { toValue: 0, duration: 180, useNativeDriver: true }).start();
+    }
+
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx),
+      onPanResponderGrant: () => offset.stopAnimation(),
+      onPanResponderMove: (_, { dy }) => offset.setValue(dy),
+      onPanResponderTerminate: settle,
+      onPanResponderRelease: (_, { dy }) => {
+        if (dy >= height / 3) return close();
+        const step = dy < 0 ? 1 : -1;
+        const target = timeline[index + step];
+        if (Math.abs(dy) >= 48 && index >= 0 && target) {
+          setCurrent(target.id);
+          offset.setValue(step * height);
+        }
+        settle();
+      },
+    });
+  }, [height, index, offset, timeline]);
   const focused = useIsFocused();
   const { top } = useSafeAreaInsets();
 
   return (
-    <View style={s.screen}>
-      {focused && <Playback uri={clip?.fileUri} />}
+    <View style={s.screen} {...swipe.panHandlers}>
+      <Animated.View testID={`clip-${current}`} style={[s.screen, { transform: [{ translateY: offset }] }]}>
+        {focused && <Playback key={current} uri={timeline[index]?.fileUri} />}
+      </Animated.View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close video"
-        onPress={() => router.canGoBack() ? router.back() : router.replace('/')}
+        onPress={close}
         style={({ pressed }) => [styles.close, { top: top + space.md }, pressed && styles.pressed]}
       >
         <Svg width={24} height={24} viewBox="0 0 24 24" stroke={color.text} strokeWidth={2} strokeLinecap="round">
