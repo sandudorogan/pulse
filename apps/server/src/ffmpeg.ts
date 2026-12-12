@@ -10,9 +10,13 @@ async function ffmpeg(args: string[]): Promise<boolean> {
   return false;
 }
 
-/** Rewraps into MPEG-TS for HLS, without re-encoding. */
-export const toTransportStream = (input: string, output: string) =>
-  ffmpeg(['-i', input, '-c', 'copy', '-f', 'mpegts', output]);
+/** Rewraps into MPEG-TS for HLS, without re-encoding. `index` lists the file's byte ranges of
+ * about `seconds` each, cut at keyframes, so a player can fetch a long recording piece by piece. */
+export const toTransportStream = (input: string, output: string, index: string, seconds: number) =>
+  ffmpeg([
+    '-i', input, '-c', 'copy', '-f', 'hls', '-hls_time', String(seconds), '-hls_playlist_type', 'vod',
+    '-hls_flags', 'single_file', '-hls_segment_filename', output, index,
+  ]);
 
 export const thumbnail = (input: string, output: string, atSeconds: number, width: number) =>
   ffmpeg(['-ss', atSeconds.toFixed(2), '-i', input, '-frames:v', '1', '-vf', `scale=${width}:-2`, output]);

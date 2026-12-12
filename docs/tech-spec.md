@@ -183,8 +183,10 @@ Job type `clip_check`. Two run at a time, and their state is kept in `jobs` so a
 
 Job type `segment_remux`.
 
-1. Save the uploaded MP4. Remux it to MPEG-TS with `ffmpeg -c copy`, with no re-encode. Cut one small frame from it as well, for the timeline strip.
-2. `live.m3u8` is built on each request from the `segments` table in `seq` order: an event playlist with target duration 7, and for each segment a discontinuity tag, its `PROGRAM-DATE-TIME` from `started_at`, its duration and its file.
+1. Save the uploaded MP4. Remux it to one MPEG-TS file with `ffmpeg -c copy`, with no re-encode, through the HLS muxer (`single_file`): beside the `.ts` it writes a `.m3u8` index of byte ranges of about `SEGMENT_SECONDS`, cut at keyframes. Cut one small frame from it as well, for the timeline strip.
+2. `live.m3u8` is built on each request from the `segments` table in `seq` order: an event playlist (version 4) with target duration 7 or the longest piece, and for each segment a discontinuity tag, its `PROGRAM-DATE-TIME` from `started_at`, then each of its byte ranges with its duration. A long stage video or the sample thus plays a few seconds at a time instead of downloading whole first. The pieces add up to the segment's probed duration.
+
+The editor's player reads at most two segments ahead (`maxBufferLength`), not the hls.js default of up to 60 MB.
 3. Missing segments are skipped. They show up when they arrive.
 
 ### Schedule import
