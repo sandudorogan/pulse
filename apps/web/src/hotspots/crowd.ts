@@ -4,7 +4,7 @@
 // Clips filmed with Record now join it. The same
 // prompt always gives the same crowd, so the map holds still while it updates.
 import type { Clip, PromptDetail } from '@pulse/shared';
-import { inStageFront, PLACES, view, VIEW_H, VIEW_W, type Place } from './site';
+import { inside, nearStageFront, PLACES, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Place } from './site';
 
 export type Spot = readonly [number, number];
 
@@ -40,6 +40,10 @@ function mood(seed: string, key: boolean): number[] {
 const LOOSE = 1.4;
 /** The share of people on their way somewhere: between two places, along the walks. */
 const WALKING = 0.18;
+/** The share of a stage's crowd standing around the stage front rather than in it. */
+const STAGE_SPILL = 0.12;
+/** How far from a stage front a sponsor spot must be: nearer is still the stage crowd. */
+const STAGE_CLEAR = 30;
 
 function someone(random: () => number, weights: number[], total: number): Spot {
   const pickPlace = (): Place => {
@@ -55,6 +59,20 @@ function someone(random: () => number, weights: number[], total: number): Spot {
     const [cx, cy] = view(place.at);
     let x: number;
     let y: number;
+    const front = place.kind === 'stage' ? STAGE_FRONTS.find((f) => f.stage === place.id) : undefined;
+    if (front && random() > STAGE_SPILL) {
+      // The stage crowd stands in front of its stage, filling the stage front.
+      const pts = front.area.map(view);
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      // Denser towards the stage, at the bottom of the arena front and the top of the central one.
+      const toStage = place.id === 'arena' ? 1 - random() ** 1.6 : random() ** 1.6;
+      x = x0 + random() * (x1 - x0);
+      y = y0 + toStage * (y1 - y0);
+      if (!inside([x, y], front.area)) continue;
+      return [x, y];
+    }
     if (random() < WALKING) {
       const [ox, oy] = view(pickPlace().at);
       const t = random();
@@ -110,7 +128,7 @@ export interface Hotspot {
 
 /** The busiest spots away from the stage fronts, busiest first. */
 export function hotspots(spots: Spot[], max = 5): Hotspot[] {
-  const open = spots.filter((s) => !inStageFront(s));
+  const open = spots.filter((s) => !nearStageFront(s, 8));
   if (!open.length) return [];
   const cell = 12;
   const cols = Math.ceil(VIEW_W / cell);
@@ -134,7 +152,7 @@ export function hotspots(spots: Spot[], max = 5): Hotspot[] {
   for (const i of order) {
     if (found.length >= max || grid[i]! <= 0) break;
     const at: Spot = [((i % cols) + 0.5) * cell, (Math.floor(i / cols) + 0.5) * cell];
-    if (inStageFront(at) || found.some((h) => Math.hypot(h.at[0] - at[0], h.at[1] - at[1]) < HOTSPOT_GAP)) continue;
+    if (nearStageFront(at, STAGE_CLEAR) || found.some((h) => Math.hypot(h.at[0] - at[0], h.at[1] - at[1]) < HOTSPOT_GAP)) continue;
     const people = open.filter(([x, y]) => Math.hypot(x - at[0], y - at[1]) <= HOTSPOT_RADIUS).length;
     if (people < 2) continue;
     found.push({ at, people, share: people / open.length, near: nearest(at) });
@@ -173,7 +191,7 @@ export const GROUP_SIZE = 26;
 export function groups(spots: Spot[], spot: Hotspot): Group[] {
   const cells = new Map<string, { x: number; y: number; count: number }>();
   for (const s of spots) {
-    if (inStageFront(s) || Math.hypot(s[0] - spot.at[0], s[1] - spot.at[1]) > HOTSPOT_RADIUS) continue;
+    if (nearStageFront(s, 8) || Math.hypot(s[0] - spot.at[0], s[1] - spot.at[1]) > HOTSPOT_RADIUS) continue;
     const id = `${Math.floor(s[0] / GROUP_SIZE)}:${Math.floor(s[1] / GROUP_SIZE)}`;
     const cell = cells.get(id) ?? { x: 0, y: 0, count: 0 };
     cell.x += s[0];

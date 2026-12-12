@@ -8,7 +8,7 @@ import type { Clip, PromptDetail } from '@pulse/shared';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { card, heading } from '../ui';
 import { filming, groups, hotspots, HOTSPOT_RADIUS, type Group, type Hotspot, type Spot } from './crowd';
-import { path, PLACES, SITE, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Pt } from './site';
+import { inStageFront, path, PLACES, SITE, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Pt } from './site';
 
 /** What part of the map shows: how far in, and the point (drawing units) at the middle. */
 export interface MapView {
@@ -227,18 +227,19 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
         <canvas ref={canvas} className="absolute inset-0 size-full mix-blend-screen" style={{ filter: 'blur(4px)' }} aria-hidden />
         <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="absolute inset-0 size-full" role="img" aria-label="Map of the NIBIRU site with the busiest filming spots">
           <defs>
-            <pattern id="stage-front" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <rect width="10" height="10" fill="#151515" opacity="0.88" />
-              <line x1="0" y1="0" x2="0" y2="10" stroke="#3a3a3a" strokeWidth="4" />
+            <pattern id="stage-front" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="8" stroke="#ffffff" strokeOpacity="0.07" strokeWidth="3" />
             </pattern>
           </defs>
           {STAGE_FRONTS.map((f) => {
             const [cx, cy] = centre(f.area);
             return (
               <g key={f.stage}>
-                <path d={path(f.area)} fill="url(#stage-front)" stroke="#555" strokeDasharray="4 4" />
-                <text x={cx} y={cy - 4} textAnchor="middle" className="fill-[#9a9a9a] text-[11px] font-bold uppercase tracking-wider">Stage front</text>
-                <text x={cx} y={cy + 10} textAnchor="middle" className="fill-[#777] text-[10px]">not for sponsors</text>
+                <path d={path(f.area)} fill="url(#stage-front)" stroke="#8a8a8a" strokeOpacity="0.6" strokeWidth="1" strokeDasharray="3 3" />
+                <g className="font-bold" style={{ paintOrder: 'stroke', stroke: '#000', strokeWidth: 3, strokeOpacity: 0.7 }}>
+                  <text x={cx} y={cy - 3} textAnchor="middle" className="fill-[#c8c8c8] text-[10px] uppercase tracking-wider">Stage crowd</text>
+                  <text x={cx} y={cy + 10} textAnchor="middle" className="fill-[#9a9a9a] text-[9px] font-normal">not for sponsors</text>
+                </g>
               </g>
             );
           })}
@@ -403,6 +404,17 @@ const WEIGHTS = Array.from({ length: (2 * KERNEL + 1) ** 2 }, (_, i) => {
   return Math.exp(-(dc * dc + dr * dr) / 14);
 });
 
+/** Which heat cells fall in a stage front, worked out once. */
+let stageMask: Uint8Array | null = null;
+function stageCells(cols: number, rows: number, cell: number): Uint8Array {
+  if (stageMask?.length === cols * rows) return stageMask;
+  stageMask = new Uint8Array(cols * rows);
+  for (let i = 0; i < stageMask.length; i++) {
+    stageMask[i] = inStageFront([((i % cols) + 0.5) * cell, (Math.floor(i / cols) + 0.5) * cell]) ? 1 : 0;
+  }
+  return stageMask;
+}
+
 function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
   const cell = 5;
   const cols = Math.ceil(VIEW_W / cell);
@@ -424,8 +436,9 @@ function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
       }
     }
   }
-  // Scaled to the 99th percentile, so one packed stage front does not wash out the rest.
-  const sorted = [...grid].filter((v) => v > 0).sort((a, b) => a - b);
+  // Scaled to the 99th percentile outside the stage fronts, so the packed stages do not wash out the rest.
+  const mask = stageCells(cols, rows, cell);
+  const sorted = [...grid].filter((v, i) => v > 0 && !mask[i]).sort((a, b) => a - b);
   const top = sorted[Math.floor(sorted.length * 0.99)] ?? 1;
   const image = ctx.createImageData(cols, rows);
   // A power under one lifts the thin crowd between places, so the heat reads as a spread, not dots.
@@ -435,6 +448,15 @@ function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
   for (let i = 0; i < grid.length; i++) {
     const t = Math.min(1, grid[i]! / top) ** 0.6;
     if (t < LOW) continue;
+    // Inside a stage front the crowd still shows, in grey: it is there, but not for sponsors.
+    if (mask[i]) {
+      const grey = 70 + 110 * t;
+      image.data[i * 4] = grey;
+      image.data[i * 4 + 1] = grey;
+      image.data[i * 4 + 2] = grey;
+      image.data[i * 4 + 3] = 150 * Math.min(1, (t - LOW) / 0.35);
+      continue;
+    }
     let k = 0;
     while (t > stops[k + 1]![0]) k++;
     const [a, [r1, g1, b1]] = stops[k]!;

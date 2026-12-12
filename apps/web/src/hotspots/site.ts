@@ -119,3 +119,19 @@ export function inside([x, y]: readonly [number, number], polygon: Pt[]): boolea
 }
 
 export const inStageFront = (p: readonly [number, number]) => STAGE_FRONTS.some((f) => inside(p, f.area));
+
+/** Inside a stage front, or within `margin` drawing units of its edge: still the stage crowd. */
+export function nearStageFront(p: readonly [number, number], margin: number): boolean {
+  return STAGE_FRONTS.some((f) => {
+    if (inside(p, f.area)) return true;
+    const pts = f.area.map(view);
+    return pts.some((a, i) => toSegment(p, a, pts[(i + 1) % pts.length]!) <= margin);
+  });
+}
+
+function toSegment([x, y]: readonly [number, number], [ax, ay]: Pt, [bx, by]: Pt): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+}
