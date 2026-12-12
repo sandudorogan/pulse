@@ -1,6 +1,7 @@
 // Where people film, for the sponsor team: a heat map of the site for the prompts fired in the
 // chosen time, with the stage fronts greyed out, and the busiest spots left to send a team to.
-// The map zooms like a map app: click a place to zoom in on it, drag to move, + and − to zoom.
+// The map zooms like a map app: click a place to zoom in on it, scroll or pinch to zoom in and out
+// around the pointer, drag to move, + and − to zoom, Esc for the whole site.
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { card, heading } from '../ui';
@@ -93,7 +94,7 @@ interface SiteMapProps {
   words: string;
   mapView: MapView;
   onView: (next: MapView) => void;
-  ref: React.Ref<HTMLElement>;
+  ref: React.RefObject<HTMLElement | null>;
 }
 
 function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }: SiteMapProps) {
@@ -101,6 +102,38 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }:
   useEffect(() => {
     if (canvas.current) paintHeat(canvas.current, spots);
   }, [spots]);
+
+  // Scroll or pinch zooms around the pointer, like a map app. Needs a listener that can stop the page scrolling.
+  const latest = useRef(mapView);
+  latest.current = mapView;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      const v = latest.current;
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025));
+      const next = Math.min(MAX_SCALE, Math.max(1, v.scale * factor));
+      // Out at the whole site, scrolling down moves the page on as usual.
+      if (next === v.scale) return;
+      e.preventDefault();
+      const box = el.getBoundingClientRect();
+      const fx = (e.clientX - box.left) / box.width - 0.5;
+      const fy = (e.clientY - box.top) / box.height - 0.5;
+      // The point under the pointer stays under the pointer.
+      const px = v.x + fx * (VIEW_W / v.scale);
+      const py = v.y + fy * (VIEW_H / v.scale);
+      onView(clampView({ scale: next, x: px - fx * (VIEW_W / next), y: py - fy * (VIEW_H / next) }));
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && latest.current.scale > 1) onView(WHOLE);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('keydown', key);
+    return () => {
+      el.removeEventListener('wheel', wheel);
+      window.removeEventListener('keydown', key);
+    };
+  }, [ref, onView]);
 
   // A press that moves more than a few pixels is a drag that moves the map; otherwise a click that zooms in.
   const drag = useRef<{ x: number; y: number; start: MapView; moved: boolean } | null>(null);
@@ -156,7 +189,7 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }:
       onDoubleClick={(e) => e.preventDefault()}
     >
       <div
-        className={`absolute inset-0 origin-top-left ${dragging ? '' : 'transition-transform duration-500 ease-out'}`}
+        className={`absolute inset-0 origin-top-left ${dragging ? '' : 'transition-transform duration-300 ease-out'}`}
         style={{ transform }}
       >
         <BaseMap />
@@ -222,7 +255,7 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, ref }:
       <figcaption className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-muted">
         Fewer
         <span className="h-2 w-20 rounded-full" style={{ background: 'linear-gradient(90deg, rgba(70,60,200,0.3), #463cc8, #46aaff, #ff6ebe, #fff)' }} />
-        More people filming · click to zoom
+        More people filming · click or scroll to zoom, Esc for all
       </figcaption>
     </figure>
   );
