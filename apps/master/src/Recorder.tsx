@@ -5,9 +5,10 @@ import { Paths } from 'expo-file-system';
 import { useKeepAwake } from 'expo-keep-awake';
 import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Queue } from './lib/segments';
-import { accent, styles as s } from './lib/theme';
+import { PrimaryButton } from './Controls';
+import { colors, styles as s } from './lib/theme';
 
 export function Recorder({ offset, queue, recording, lock }: {
   offset: number;
@@ -27,7 +28,7 @@ export function Recorder({ offset, queue, recording, lock }: {
 
   useEffect(() => { clock.current = offset; }, [offset]);
   useEffect(() => {
-    void lockAsync(OrientationLock.LANDSCAPE).catch(e => fail(String(e)));
+    void lockAsync(OrientationLock.LANDSCAPE).catch(() => fail('Turn the phone sideways and reopen Recorder.'));
     const timer = setInterval(() => tick(Date.now()), 1000);
     return () => {
       running.current = false;
@@ -49,8 +50,8 @@ export function Recorder({ offset, queue, recording, lock }: {
         if (!video) throw new Error('No video saved.');
         queue.save(video.uri, startedAt, Math.round(performance.now() - start));
       }
-    } catch (e) {
-      fail(String(e));
+    } catch {
+      fail('Recording stopped. Check storage and try again.');
     } finally {
       running.current = false;
       lock(false);
@@ -62,22 +63,28 @@ export function Recorder({ offset, queue, recording, lock }: {
     camera.current?.stopRecording();
   }
 
-  return <View style={s.panel}>
-    <View style={s.row}>
-      <Text style={s.title}>{new Date(toServerTime(now, offset)).toTimeString().slice(0, 8)}</Text>
-      <Text style={s.text}>{link}</Text>
-    </View>
-    <CameraView style={s.panel} ref={camera} mode="video" facing="back"
+  const linkColor = link === 'Mac · retrying' ? colors.gold : link === 'Mac · ready' ? colors.muted : colors.success;
+  return <View style={{ flex: 1, justifyContent: 'space-between' }}>
+    <CameraView style={StyleSheet.absoluteFill} ref={camera} mode="video" facing="back"
       videoQuality={VIDEO.quality} videoBitrate={VIDEO.bitrate}
-      onCameraReady={() => setReady(true)} onMountError={e => fail(e.message)} />
-    {!!error && <Text style={s.text}>{error}</Text>}
-    <View style={s.row}>
-      <Text style={s.text}>{sent} / {recorded} sent</Text>
-      <Text style={s.text}>{battery < 0 ? 'Battery unknown' : `${Math.round(battery * 100)}% battery`}</Text>
-      <Text style={s.text}>{(Paths.availableDiskSpace / 1e9).toFixed(1)} GB free</Text>
-      {recording ? <Pressable accessibilityRole="button" onLongPress={stop} delayLongPress={900} style={s.stop}>
-        <Text style={s.text}>Hold to stop</Text>
-      </Pressable> : <Button color={accent} title="Record" disabled={!ready} onPress={start} />}
+      onCameraReady={() => setReady(true)} onMountError={() => fail('Camera unavailable. Reopen Recorder.')} />
+    <View style={[s.row, s.bar]}>
+      <Text style={[s.title, s.numbers]}>{new Date(toServerTime(now, offset)).toTimeString().slice(0, 8)}</Text>
+      {recording && <View style={s.row}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.danger }} />
+        <Text style={[s.overline, { color: colors.danger }]}>REC</Text>
+      </View>}
+      <Text style={[s.label, { color: linkColor }]}>{link}</Text>
+    </View>
+    {!!error && <Text style={[s.error, s.bar]}>{error}</Text>}
+    <View style={[s.row, s.bar]}>
+      <Text style={[s.body, s.numbers]}>{sent} / {recorded} sent</Text>
+      <Text style={s.body}>{battery < 0 ? 'Battery unknown' : `${Math.round(battery * 100)}% battery`}</Text>
+      <Text style={s.body}>{(Paths.availableDiskSpace / 1e9).toFixed(1)} GB free</Text>
+      {recording ? <Pressable accessibilityRole="button" onLongPress={stop} delayLongPress={900}
+        style={[s.button, { borderWidth: 1, borderColor: colors.danger }]}>
+        <Text style={[s.buttonText, { color: colors.danger }]}>Hold to stop</Text>
+      </Pressable> : <PrimaryButton title="Record" disabled={!ready} onPress={start} />}
     </View>
   </View>;
 }

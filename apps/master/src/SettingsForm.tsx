@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Button, View, ScrollView, Text, TextInput } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 import type { Settings } from './lib/api';
-import { accent, styles as s } from './lib/theme';
+import { Field, PrimaryButton, SecondaryButton } from './Controls';
+import { styles as s } from './lib/theme';
 
 const labels = {
   server: 'Server address (http://host:8787)',
@@ -29,16 +30,13 @@ export function SettingsForm({ initial, save, cancel }: {
   return <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
     <Text style={s.title}>Settings</Text>
     {(Object.keys(labels) as (keyof Settings)[]).map(field =>
-      <View key={field}>
-        <Text style={s.text}>{labels[field]}</Text>
-        <TextInput style={s.input} accessibilityLabel={labels[field]} value={values[field]}
-          autoCorrect={false} autoCapitalize="none" secureTextEntry={field === 'key' || field === 'token'}
-          onChangeText={value => set({ ...values, [field]: value })} />
-      </View>
+      <Field key={field} label={labels[field]} value={values[field]}
+        autoCorrect={false} autoCapitalize="none" secureTextEntry={field === 'key' || field === 'token'}
+        onChangeText={value => set({ ...values, [field]: value })} />
     )}
-    <Button title="Save and sync" color={accent} disabled={!valid} onPress={() =>
+    <PrimaryButton title="Save and sync" disabled={!valid} onPress={() =>
       save({ server: server.trim().replace(/\/+$/, ''), key: key.trim(), name: name.trim(), night, token: token.trim() })
     } />
-    {initial && <Button title="Cancel" color={accent} onPress={cancel} />}
+    {initial && <SecondaryButton title="Cancel" onPress={cancel} />}
   </ScrollView>;
 }

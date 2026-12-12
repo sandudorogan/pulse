@@ -2,12 +2,13 @@ import { randomUUID } from 'expo-crypto';
 import { useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as Store from 'expo-secure-store';
 import { useEffect, useReducer, useState } from 'react';
-import { AppState, Button, Linking, Text, View } from 'react-native';
+import { AppState, Linking, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Settings } from '../lib/api';
 import { register } from '../lib/clock';
 import { openQueue } from '../lib/segments';
-import { accent, styles as s } from '../lib/theme';
+import { PrimaryButton, SecondaryButton, Segmented } from '../Controls';
+import { colors, radius, styles as s } from '../lib/theme';
 import { Recorder } from '../Recorder';
 import { Schedule } from '../Schedule';
 import { SettingsForm } from '../SettingsForm';
@@ -50,9 +51,9 @@ export default function Home() {
         if (!active) return;
         setOffset(value);
         queue.connect(config);
-      } catch (e) {
+      } catch {
         if (!active) return;
-        fail(String(e));
+        fail('Sync failed. Check Wi-Fi and Mac settings.');
         timer = setTimeout(sync, 15000);
       } finally {
         syncing = false;
@@ -81,14 +82,14 @@ export default function Home() {
   }
 
   function content(config: Settings) {
-    if (video && offset === undefined) return !error && <Text style={s.text}>Syncing with Mac…</Text>;
+    if (video && offset === undefined) return !error && <Text style={s.body}>Syncing with Mac…</Text>;
     if (!camera || (video && !mic)) return null;
     const permission = !camera.granted ? camera : video ? mic : null;
     if (permission && !permission.granted) {
       if (!permission.canAskAgain)
-        return <Button color={accent} title="Open iPhone Settings" onPress={Linking.openSettings} />;
-      return camera.granted ? <Button color={accent} title="Allow microphone" onPress={askMic} /> :
-        <Button color={accent} title="Allow camera" onPress={askCamera} />;
+        return <PrimaryButton title="Open iPhone Settings" onPress={Linking.openSettings} />;
+      return camera.granted ? <PrimaryButton title="Allow microphone" onPress={askMic} /> :
+        <PrimaryButton title="Allow camera" onPress={askCamera} />;
     }
     return video && offset !== undefined ? <Recorder offset={offset} queue={queue} recording={locked} lock={lock} /> :
       <Schedule settings={config} />;
@@ -96,17 +97,20 @@ export default function Home() {
 
   return <SafeAreaView style={s.screen}>
     <View style={s.row}>
-      <Text style={s.title}>Pulse Master</Text>
-      {settings && !editing && <Button color={accent} title="Settings" disabled={locked} onPress={() => edit(true)} />}
+      <Text style={[s.subtitle, { fontWeight: '900', letterSpacing: -1 }]}>PULSE</Text>
+      <Text style={[s.title, { flex: 1 }]}>Pulse Master</Text>
+      {settings && !editing && <Pressable accessibilityRole="button" accessibilityLabel="Settings"
+        hitSlop={2} disabled={locked} onPress={() => edit(true)}
+        style={{ width: 40, height: 40, borderRadius: radius, backgroundColor: colors.surface,
+          alignItems: 'center', justifyContent: 'center', opacity: locked ? 0.5 : 1 }}>
+        <Text style={s.title}>⚙︎</Text>
+      </Pressable>}
     </View>
     {!settings || editing ? <SettingsForm initial={settings ?? undefined} save={save} cancel={() => edit(false)} /> : <>
-      <View style={s.row}>
-        <Button color={accent} title="Schedule" disabled={locked || !video} onPress={() => switchMode(false)} />
-        <Button color={accent} title="Recorder" disabled={locked || video} onPress={() => switchMode(true)} />
-      </View>
+      <Segmented video={video} disabled={locked} onChange={switchMode} />
       {!!error && <View style={s.row}>
-        <Text style={[s.text, s.panel]}>{error}</Text>
-        <Button color={accent} title="Retry" onPress={retry} />
+        <Text style={[s.error, { flex: 1 }]}>{error}</Text>
+        <SecondaryButton title="Retry" onPress={retry} />
       </View>}
       {content(settings)}
     </>}

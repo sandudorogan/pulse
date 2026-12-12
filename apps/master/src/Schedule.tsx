@@ -2,10 +2,11 @@ import type { ScheduleImportRequest, ScheduleImportResponse, ScheduleImportSlot 
 import { CameraView } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useRef, useState } from 'react';
-import { Button, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { request, type Settings } from './lib/api';
 import { readProgram, validSlot } from './lib/program';
-import { accent, styles as s } from './lib/theme';
+import { Badge, Field, PrimaryButton, SecondaryButton } from './Controls';
+import { colors, styles as s } from './lib/theme';
 
 async function photograph(camera: CameraView) {
   const { uri, width, height } = await camera.takePictureAsync();
@@ -37,13 +38,14 @@ export function Schedule({ settings }: { settings: Settings }) {
   async function scan() {
     setBusy(true);
     fail('');
+    let image = photo;
     try {
-      const image = photo || await photograph(camera.current!);
+      image ||= await photograph(camera.current!);
       setPhoto(image);
       setSlots(await readProgram(settings.token, image));
       setPhoto('');
-    } catch (e) {
-      fail(String(e));
+    } catch {
+      fail(image ? 'Could not read the program. Check your token or retake the photo.' : 'Capture failed. Try again.');
     } finally {
       setBusy(false);
     }
@@ -56,15 +58,15 @@ export function Schedule({ settings }: { settings: Settings }) {
       report(await request<ScheduleImportResponse>(settings, '/schedule/import', {
         night: settings.night, slots,
       } satisfies ScheduleImportRequest));
-    } catch (e) {
-      fail(String(e));
+    } catch {
+      fail('Send failed. Check the Mac connection and try again.');
     } finally {
       setBusy(false);
     }
   }
 
-  if (!settings.token) return <Text style={s.text}>Add a scoped DeepInfra token in Settings.</Text>;
-  if (busy && (photo || slots.length)) return <Text style={s.text}>{slots.length ? 'Sending to Mac…' : 'Reading program…'}</Text>;
+  if (!settings.token) return <Text style={s.body}>Add a scoped DeepInfra token in Settings.</Text>;
+  if (busy && (photo || slots.length)) return <Text style={s.body}>{slots.length ? 'Sending to Mac…' : 'Reading program…'}</Text>;
   if (editing !== undefined) return <Editor slot={slots[editing]} cancel={() => edit(undefined)} save={slot => {
     setSlots(slots.map((old, i) => i === editing ? slot : old));
     edit(undefined);
@@ -72,36 +74,38 @@ export function Schedule({ settings }: { settings: Settings }) {
   }} />;
 
   if (!slots.length && !photo) return <View style={s.panel}>
-    <Text style={s.text}>Fit the program in the frame</Text>
+    <Text style={[s.body, { color: colors.muted }]}>Fit the program in the frame.</Text>
     <View style={s.panel}>
       <CameraView ref={camera} style={s.panel} mode="picture" facing="back"
-        onCameraReady={() => setReady(true)} onMountError={e => fail(e.message)} />
+        onCameraReady={() => setReady(true)} onMountError={() => fail('Camera unavailable. Reopen Schedule.')} />
       <View pointerEvents="none" style={s.guide} />
     </View>
-    {!!error && <Text style={s.text}>{error}</Text>}
-    <Button color={accent} title={busy ? 'Capturing…' : 'Capture'} disabled={!ready || busy} onPress={scan} />
+    {!!error && <Text style={s.error}>{error}</Text>}
+    <PrimaryButton title={busy ? 'Capturing…' : 'Capture'} disabled={!ready || busy} onPress={scan} />
   </View>;
 
   const stages = new Set(slots.map(slot => slot.stage));
   return <View style={s.panel}>
-    {!!error && <Text style={s.text}>{error}</Text>}
+    {!!error && <Text style={s.error}>{error}</Text>}
     {result && <Text style={s.title}>{result.stored} stored · {result.rejected.length} rejected</Text>}
     <ScrollView contentContainerStyle={s.list}>
       {result?.rejected.map(({ index, reason }) =>
-        <Text key={index} style={s.text}>{slots[index]?.artist} · {reason}</Text>)}
-      {!!slots.length && <Text style={s.text}>{settings.night} · Tap to edit · ? estimated end</Text>}
+        <Text key={index} style={s.error}>{slots[index]?.artist} · {reason.replace(/!/g, '')} · Tap the row to edit.</Text>)}
+      {!!slots.length && <Text style={s.caption}>{settings.night} · Tap to edit · ? estimated end</Text>}
       {[...stages].map(stage => <View key={stage} style={s.list}>
-        <Text style={s.title}>{stage}</Text>
+        <Text style={s.subtitle}>{stage}</Text>
         {slots.map((slot, index) => slot.stage === stage &&
-          <Pressable key={index} onPress={() => edit(index)}>
-            <Text style={s.input}>{slot.startsAt} – {slot.endsAt}{slot.endGuessed && '?'}   {slot.artist}</Text>
+          <Pressable key={index} accessibilityRole="button" style={[s.row, s.card]} onPress={() => edit(index)}>
+            <Text style={[s.body, s.numbers]}>{slot.startsAt} – {slot.endsAt}</Text>
+            {slot.endGuessed && <Badge text="?" color={colors.gold} />}
+            <Text style={[s.body, { flex: 1 }]}>{slot.artist}</Text>
           </Pressable>)}
       </View>)}
     </ScrollView>
     <View style={s.row}>
-      <Button color={accent} title="Retake" onPress={retake} />
-      {photo ? <Button color={accent} title="Try again" onPress={scan} /> :
-        <Button color={accent} title="Send to Mac" disabled={!!result} onPress={send} />}
+      <View style={s.panel}><SecondaryButton title="Retake" onPress={retake} /></View>
+      <View style={s.panel}>{photo ? <PrimaryButton title="Try again" onPress={scan} /> :
+        <PrimaryButton title="Send to Mac" disabled={!!result} onPress={send} />}</View>
     </View>
   </View>;
 }
@@ -110,13 +114,11 @@ function Editor({ slot, save, cancel }: { slot: Slot; save: (slot: Slot) => void
   const [draft, set] = useState(slot);
   const labels = { stage: 'Stage', artist: 'Artist', startsAt: 'Start (HH:MM)', endsAt: 'End (HH:MM)' };
   return <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
-    {(Object.keys(labels) as (keyof typeof labels)[]).map(field => <View key={field}>
-      <Text style={s.text}>{labels[field]}</Text>
-      <TextInput style={s.input} accessibilityLabel={labels[field]} value={draft[field]} autoCorrect={false}
-        onChangeText={value => set({ ...draft, [field]: value })} />
-    </View>)}
-    <Button color={accent} title="Save" disabled={!validSlot(draft)}
+    {(Object.keys(labels) as (keyof typeof labels)[]).map(field =>
+      <Field key={field} label={labels[field]} value={draft[field]} autoCorrect={false}
+        onChangeText={value => set({ ...draft, [field]: value })} />)}
+    <PrimaryButton title="Save" disabled={!validSlot(draft)}
       onPress={() => save({ ...draft, endGuessed: slot.endGuessed && draft.endsAt === slot.endsAt })} />
-    <Button color={accent} title="Cancel" onPress={cancel} />
+    <SecondaryButton title="Cancel" onPress={cancel} />
   </ScrollView>;
 }
