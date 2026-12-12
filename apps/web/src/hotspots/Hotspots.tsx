@@ -2,12 +2,13 @@
 // chosen time, with the stage fronts greyed out, and the busiest spots left to send a team to.
 // The map zooms like a map app: click a place to zoom in on it, scroll or pinch to zoom in and out
 // around the pointer, drag to move, + and − to zoom, Esc for the whole site. Tapping a numbered
-// spot opens it: the map zooms in and shows its people in small groups, each with a count, adding
-// up to the spot's number. Positions are rough on purpose.
+// spot or a stage's count opens it: the map zooms in and shows its people in small groups, each
+// with a count, adding up to its number. Positions are rough on purpose. The stages are the
+// busiest places and show it, but they are marked as not for sponsors.
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { card, heading } from '../ui';
-import { filming, groups, hotspots, HOTSPOT_RADIUS, type Group, type Hotspot, type Spot } from './crowd';
+import { filming, groups, hotspots, HOTSPOT_RADIUS, STAGE_GROUP_SIZE, spotPeople, stageCrowds, stagePeople, type Group, type Hotspot, type Spot, type StageCrowd } from './crowd';
 import { inStageFront, path, PLACES, SITE, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Pt } from './site';
 
 /** What part of the map shows: how far in, and the point (drawing units) at the middle. */
@@ -39,20 +40,38 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
   const spotsFound = useMemo(() => hotspots(spots), [spots]);
   const [mapView, setMapView] = useState<MapView>(WHOLE);
   const figure = useRef<HTMLElement>(null);
+  const stages = useMemo(() => stageCrowds(spots), [spots]);
   // The opened spot, kept by where it is: the list re-ranks as clips arrive, the place stays.
   const [openAt, setOpenAt] = useState<Spot | null>(null);
+  const [openStageId, setOpenStageId] = useState<string | null>(null);
   const openIndex = openAt ? spotsFound.findIndex((h) => Math.hypot(h.at[0] - openAt[0], h.at[1] - openAt[1]) < HOTSPOT_RADIUS) : -1;
   const opened = openIndex >= 0 ? spotsFound[openIndex]! : null;
-  const openGroups = useMemo(() => (opened ? groups(spots, opened) : []), [spots, opened]);
+  const openStage = stages.find((s) => s.id === openStageId) ?? null;
+  const openGroups = useMemo(
+    () => (opened ? groups(spotPeople(spots, opened)) : openStage ? groups(stagePeople(spots, openStage.id), STAGE_GROUP_SIZE) : []),
+    [spots, opened, openStage],
+  );
   const changeView = (next: MapView) => {
     setMapView(next);
     // Zoomed back out, the spot closes.
-    if (next.scale < 2) setOpenAt(null);
+    if (next.scale < 2) {
+      setOpenAt(null);
+      setOpenStageId(null);
+    }
+  };
+  const focus = (at: Spot, scale: number) => {
+    setMapView(clampView({ scale, x: at[0], y: at[1] }));
+    figure.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
   const zoomTo = (h: Hotspot) => {
+    setOpenStageId(null);
     setOpenAt(h.at);
-    setMapView(clampView({ scale: 3.5, x: h.at[0], y: h.at[1] }));
-    figure.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    focus(h.at, 3.5);
+  };
+  const zoomToStage = (s: StageCrowd) => {
+    setOpenAt(null);
+    setOpenStageId(s.id);
+    focus(s.at, 2.6);
   };
 
   return (
@@ -74,6 +93,9 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
           opened={openIndex}
           openGroups={openGroups}
           onOpen={(i) => zoomTo(spotsFound[i]!)}
+          stages={stages}
+          openStage={openStage?.id ?? null}
+          onOpenStage={(id) => zoomToStage(stages.find((s) => s.id === id)!)}
         />
         <aside aria-label="Hotspots">
           <h3 className="mb-2 text-sm font-bold">Best spots for an activation</h3>
@@ -102,6 +124,29 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
           ) : (
             <p className="text-sm text-muted">No alerts sent {words}. Fire one from the master panel and the spots show here.</p>
           )}
+          {spots.length > 0 && (
+            <>
+              <h3 className="mb-2 mt-5 text-sm font-bold">Stages <span className="font-normal text-muted">· not for sponsors</span></h3>
+              <ul className="space-y-2">
+                {stages.map((s) => (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      onClick={() => zoomToStage(s)}
+                      title="Zoom the map to this stage"
+                      aria-pressed={s.id === openStage?.id}
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl border bg-base px-3 py-2 text-left text-sm hover:border-ink ${s.id === openStage?.id ? 'border-ink' : 'border-line'}`}
+                    >
+                      <span className="truncate font-bold">{s.name}</span>
+                      <span className="shrink-0 text-muted">
+                        <b className="tabular-nums text-ink">{s.people.toLocaleString('en-US')}</b> · {Math.round(s.share * 100)}%
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <p className="mt-4 text-xs text-muted">
             {spots.length.toLocaleString('en-US')} people filmed for {prompts.length} {prompts.length === 1 ? 'alert' : 'alerts'}.
             Positions are simulated: phones do not send their location yet.
@@ -123,10 +168,14 @@ interface SiteMapProps {
   opened: number;
   openGroups: Group[];
   onOpen: (index: number) => void;
+  stages: StageCrowd[];
+  /** The id of the opened stage, or null. */
+  openStage: string | null;
+  onOpenStage: (id: string) => void;
   ref: React.RefObject<HTMLElement | null>;
 }
 
-function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened, openGroups, onOpen, ref }: SiteMapProps) {
+function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened, openGroups, onOpen, stages, openStage, onOpenStage, ref }: SiteMapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (canvas.current) paintHeat(canvas.current, spots);
@@ -198,6 +247,8 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
     if (!d || d.moved) return;
     const pin = (e.target as Element).closest('[data-spot]');
     if (pin) return onOpen(Number(pin.getAttribute('data-spot')));
+    const stage = (e.target as Element).closest('[data-stage]');
+    if (stage) return onOpenStage(stage.getAttribute('data-stage')!);
     const at = toMap(e, mapView);
     onView(clampView({ scale: mapView.scale * 2, x: at.x, y: at.y }));
   }
@@ -209,6 +260,7 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
   const control = 'grid size-9 place-items-center rounded-full border border-line bg-panel/90 text-lg font-bold text-ink hover:border-ink disabled:opacity-40';
 
   return (
+    <div className="min-w-0">
     <figure
       ref={ref}
       className={`relative scroll-mt-36 touch-none select-none overflow-hidden rounded-xl border border-line bg-[#0b0b0b] ${dragging ? 'cursor-grabbing' : scale < MAX_SCALE ? 'cursor-zoom-in' : 'cursor-grab'}`}
@@ -231,18 +283,9 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
               <line x1="0" y1="0" x2="0" y2="8" stroke="#ffffff" strokeOpacity="0.07" strokeWidth="3" />
             </pattern>
           </defs>
-          {STAGE_FRONTS.map((f) => {
-            const [cx, cy] = centre(f.area);
-            return (
-              <g key={f.stage}>
-                <path d={path(f.area)} fill="url(#stage-front)" stroke="#8a8a8a" strokeOpacity="0.6" strokeWidth="1" strokeDasharray="3 3" />
-                <g className="font-bold" style={{ paintOrder: 'stroke', stroke: '#000', strokeWidth: 3, strokeOpacity: 0.7 }}>
-                  <text x={cx} y={cy - 3} textAnchor="middle" className="fill-[#c8c8c8] text-[10px] uppercase tracking-wider">Stage crowd</text>
-                  <text x={cx} y={cy + 10} textAnchor="middle" className="fill-[#9a9a9a] text-[9px] font-normal">not for sponsors</text>
-                </g>
-              </g>
-            );
-          })}
+          {STAGE_FRONTS.map((f) => (
+            <path key={f.stage} d={path(f.area)} fill="url(#stage-front)" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="1" strokeDasharray="3 3" />
+          ))}
           {PLACES.filter((p) => p.kind === 'stage').map((p) => {
             const stage = SITE.stages.find((s) => s.id === p.id)!;
             const [cx, cy] = centre(stage.area);
@@ -283,6 +326,44 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
               </g>
             ),
           )}
+          {stages.map((s) =>
+            s.id === openStage ? (
+              <g key={s.id}>
+                {openGroups.map((g) => {
+                  const r = 4 + Math.sqrt(g.count) * 0.75;
+                  return (
+                    <g key={`${g.at[0]}-${g.at[1]}`}>
+                      <title>{`About ${g.count} ${g.count === 1 ? 'person' : 'people'} filming here`}</title>
+                      <circle cx={g.at[0]} cy={g.at[1]} r={r} fill="#ffffff" fillOpacity="0.92" stroke="#000" strokeWidth="0.5" />
+                      <text x={g.at[0]} y={g.at[1] + r * 0.32} textAnchor="middle" className="fill-black font-black" style={{ fontSize: Math.max(3.2, r * 0.85) }}>
+                        {g.count}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            ) : (
+              <g key={s.id} data-stage={s.id} className="cursor-pointer">
+                <title>{`${s.name}: ${s.people} filming in the stage crowd. Click to open.`}</title>
+                <rect x={s.at[0] - 40} y={s.at[1] - 15} width="80" height="30" rx="15" fill="#ffffff" stroke="#000" strokeWidth="2" />
+                <text x={s.at[0]} y={s.at[1] + 1} textAnchor="middle" className="fill-black text-[14px] font-black">
+                  {s.people.toLocaleString('en-US')}
+                </text>
+                <text x={s.at[0]} y={s.at[1] + 10} textAnchor="middle" className="fill-[#555] text-[7px] font-bold uppercase tracking-wider">
+                  filming
+                </text>
+                <text
+                  x={s.at[0]}
+                  y={s.at[1] + 27}
+                  textAnchor="middle"
+                  className="fill-[#d0d0d0] text-[9px] font-bold"
+                  style={{ paintOrder: 'stroke', stroke: '#000', strokeWidth: 3, strokeOpacity: 0.75 }}
+                >
+                  Stage crowd · not for sponsors
+                </text>
+              </g>
+            ),
+          )}
         </svg>
       </div>
       <div className="absolute right-3 top-3 flex flex-col gap-2">
@@ -298,19 +379,6 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
           ← Whole site
         </button>
       )}
-      {opened >= 0 && found[opened] && (
-        <div className="pointer-events-none absolute bottom-12 left-3 max-w-[calc(100%-1.5rem)] rounded-2xl border border-accent bg-panel/95 px-4 py-3 text-sm shadow-lg">
-          <p className="font-bold">
-            <span className="mr-2 inline-grid size-6 place-items-center rounded-full bg-accent text-xs font-black text-base">{opened + 1}</span>
-            Near {found[opened].near.name}
-          </p>
-          <p className="mt-1 tabular-nums text-muted">
-            <b className="text-ink">{found[opened].people.toLocaleString('en-US')}</b> people filmed here, in {openGroups.length} groups
-            ({openGroups.slice(0, 4).map((g) => g.count).join(' + ')}{openGroups.length > 4 ? ' + …' : ''}).
-          </p>
-          <p className="mt-1 text-xs text-muted">Each bubble is a rough position, not anyone's exact place.</p>
-        </div>
-      )}
       {empty && (
         <p className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full border border-line bg-panel px-4 py-1.5 text-sm text-muted">
           Nobody filmed {words}
@@ -322,6 +390,33 @@ function SiteMap({ spots, hotspots: found, empty, words, mapView, onView, opened
         More people filming · click or scroll to zoom, Esc for all
       </figcaption>
     </figure>
+      {opened >= 0 && found[opened] && (
+        <div className="mt-3 rounded-2xl border border-accent bg-base px-4 py-3 text-sm">
+          <p className="font-bold">
+            <span className="mr-2 inline-grid size-6 place-items-center rounded-full bg-accent text-xs font-black text-base">{opened + 1}</span>
+            Near {found[opened].near.name}
+          </p>
+          <p className="mt-1 tabular-nums text-muted">
+            <b className="text-ink">{found[opened].people.toLocaleString('en-US')}</b> people filmed here, in {openGroups.length} groups
+            ({openGroups.slice(0, 4).map((g) => g.count).join(' + ')}{openGroups.length > 4 ? ' + …' : ''}).
+          </p>
+          <p className="mt-1 text-xs text-muted">Each bubble is a rough position, not anyone's exact place.</p>
+        </div>
+      )}
+      {openStage && stages.find((s) => s.id === openStage) && (() => {
+        const s = stages.find((x) => x.id === openStage)!;
+        return (
+          <div className="mt-3 rounded-2xl border border-ink bg-base px-4 py-3 text-sm">
+            <p className="font-bold">{s.name} <span className="font-normal text-muted">· stage crowd, not for sponsors</span></p>
+            <p className="mt-1 tabular-nums text-muted">
+              <b className="text-ink">{s.people.toLocaleString('en-US')}</b> people filmed here, {Math.round(s.share * 100)}% of the site, in {openGroups.length} groups
+              ({openGroups.slice(0, 4).map((g) => g.count).join(' + ')}{openGroups.length > 4 ? ' + …' : ''}).
+            </p>
+            <p className="mt-1 text-xs text-muted">Each bubble is a rough position, not anyone's exact place.</p>
+          </div>
+        );
+      })()}
+    </div>
   );
 }
 
@@ -436,7 +531,8 @@ function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
       }
     }
   }
-  // Scaled to the 99th percentile outside the stage fronts, so the packed stages do not wash out the rest.
+  // Scaled to the 99th percentile away from the stages, so every crowd shows; the packed stages
+  // go past it and glow white, the hottest places on the map.
   const mask = stageCells(cols, rows, cell);
   const sorted = [...grid].filter((v, i) => v > 0 && !mask[i]).sort((a, b) => a - b);
   const top = sorted[Math.floor(sorted.length * 0.99)] ?? 1;
@@ -448,15 +544,6 @@ function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
   for (let i = 0; i < grid.length; i++) {
     const t = Math.min(1, grid[i]! / top) ** 0.6;
     if (t < LOW) continue;
-    // Inside a stage front the crowd still shows, in grey: it is there, but not for sponsors.
-    if (mask[i]) {
-      const grey = 70 + 110 * t;
-      image.data[i * 4] = grey;
-      image.data[i * 4 + 1] = grey;
-      image.data[i * 4 + 2] = grey;
-      image.data[i * 4 + 3] = 150 * Math.min(1, (t - LOW) / 0.35);
-      continue;
-    }
     let k = 0;
     while (t > stops[k + 1]![0]) k++;
     const [a, [r1, g1, b1]] = stops[k]!;

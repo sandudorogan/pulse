@@ -4,7 +4,7 @@
 // Clips filmed with Record now join it. The same
 // prompt always gives the same crowd, so the map holds still while it updates.
 import type { Clip, PromptDetail } from '@pulse/shared';
-import { inside, nearStageFront, PLACES, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Place } from './site';
+import { inside, nearFront, nearStageFront, PLACES, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Place } from './site';
 
 export type Spot = readonly [number, number];
 
@@ -66,12 +66,15 @@ function someone(random: () => number, weights: number[], total: number): Spot {
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      // Denser towards the stage, at the bottom of the arena front and the top of the central one.
-      const toStage = place.id === 'arena' ? 1 - random() ** 1.6 : random() ** 1.6;
-      x = x0 + random() * (x1 - x0);
-      y = y0 + toStage * (y1 - y0);
-      if (!inside([x, y], front.area)) continue;
-      return [x, y];
+      // A soft crowd, densest in the middle near the stage (the bottom of the arena front, the
+      // top of the central one), thinning out towards the edges of the front.
+      const nearStage = place.id === 'arena' ? 0.68 : 0.32;
+      for (let again = 0; again < 6; again++) {
+        x = (x0 + x1) / 2 + normal(random) * (x1 - x0) * 0.26;
+        y = y0 + (nearStage + normal(random) * 0.24) * (y1 - y0);
+        if (inside([x, y], front.area)) return [x, y];
+      }
+      continue;
     }
     if (random() < WALKING) {
       const [ox, oy] = view(pickPlace().at);
@@ -128,7 +131,7 @@ export interface Hotspot {
 
 /** The busiest spots away from the stage fronts, busiest first. */
 export function hotspots(spots: Spot[], max = 5): Hotspot[] {
-  const open = spots.filter((s) => !nearStageFront(s, 8));
+  const open = spots.filter((s) => !nearStageFront(s, STAGE_MARGIN));
   if (!open.length) return [];
   const cell = 12;
   const cols = Math.ceil(VIEW_W / cell);
@@ -183,16 +186,55 @@ export interface Group {
 }
 /** How close people stand to count as one group when a hotspot is opened, in drawing units. */
 export const GROUP_SIZE = 26;
+/** The same for a stage crowd, which is bigger and packed tighter. */
+export const STAGE_GROUP_SIZE = 42;
+
+/** How close to its front someone stands to count in a stage's crowd, in drawing units. */
+export const STAGE_MARGIN = 8;
+
+/** The people a sponsor spot counted: around it, not in a stage crowd. */
+export const spotPeople = (spots: Spot[], spot: Hotspot): Spot[] =>
+  spots.filter((s) => !nearStageFront(s, STAGE_MARGIN) && Math.hypot(s[0] - spot.at[0], s[1] - spot.at[1]) <= HOTSPOT_RADIUS);
+
+export interface StageCrowd {
+  id: string;
+  name: string;
+  /** The middle of its stage front. */
+  at: Spot;
+  people: number;
+  /** Out of everyone filming. */
+  share: number;
+}
+
+/** The people filming in a stage's crowd: in its stage front or right at its edge. */
+export const stagePeople = (spots: Spot[], id: string): Spot[] => {
+  const front = STAGE_FRONTS.find((f) => f.stage === id);
+  return front ? spots.filter((s) => nearFront(s, front.area, STAGE_MARGIN)) : [];
+};
+
+/** Each stage's crowd, biggest first. */
+export function stageCrowds(spots: Spot[]): StageCrowd[] {
+  return STAGE_FRONTS.map((f) => {
+    const pts = f.area.map(view);
+    const people = stagePeople(spots, f.stage).length;
+    return {
+      id: f.stage,
+      name: PLACES.find((p) => p.id === f.stage)?.name ?? f.stage,
+      at: [pts.reduce((n, p) => n + p[0], 0) / pts.length, pts.reduce((n, p) => n + p[1], 0) / pts.length] as Spot,
+      people,
+      share: spots.length ? people / spots.length : 0,
+    };
+  }).sort((a, b) => b.people - a.people);
+}
 
 /**
- * The people a hotspot counted, in small groups of about GROUP_SIZE across, biggest first.
- * The counts add up to the hotspot's `people`, because the same people are taken.
+ * People in small groups of about GROUP_SIZE across, biggest first, so an opened spot or stage
+ * shows where its people stand. The counts add up to the number of people given.
  */
-export function groups(spots: Spot[], spot: Hotspot): Group[] {
+export function groups(people: Spot[], size = GROUP_SIZE): Group[] {
   const cells = new Map<string, { x: number; y: number; count: number }>();
-  for (const s of spots) {
-    if (nearStageFront(s, 8) || Math.hypot(s[0] - spot.at[0], s[1] - spot.at[1]) > HOTSPOT_RADIUS) continue;
-    const id = `${Math.floor(s[0] / GROUP_SIZE)}:${Math.floor(s[1] / GROUP_SIZE)}`;
+  for (const s of people) {
+    const id = `${Math.floor(s[0] / size)}:${Math.floor(s[1] / size)}`;
     const cell = cells.get(id) ?? { x: 0, y: 0, count: 0 };
     cell.x += s[0];
     cell.y += s[1];

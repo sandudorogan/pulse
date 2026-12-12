@@ -1,6 +1,6 @@
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { expect, test } from 'bun:test';
-import { filming, groups, hotspots } from '../src/hotspots/crowd';
+import { filming, groups, hotspots, spotPeople, stageCrowds, stagePeople } from '../src/hotspots/crowd';
 import { inStageFront } from '../src/hotspots/site';
 
 const prompt = (promptId: string, createdAt: number, kind: 'key' | 'random' = 'random') =>
@@ -50,9 +50,20 @@ test('no crowd, no hotspots', () => {
 test('an opened hotspot splits into groups that add up to its people', () => {
   const spots = filming([prompt('a', now, 'key'), prompt('b', now - 60_000)], [], from, now);
   for (const h of hotspots(spots)) {
-    const list = groups(spots, h);
+    const list = groups(spotPeople(spots, h));
     expect(list.reduce((n, g) => n + g.count, 0)).toBe(h.people);
     expect(list.length).toBeGreaterThan(1);
     for (let i = 1; i < list.length; i++) expect(list[i]!.count).toBeLessThanOrEqual(list[i - 1]!.count);
+  }
+});
+
+test('each stage has a crowd bigger than any sponsor spot, and its groups add up to it', () => {
+  const spots = filming([prompt('a', now, 'key'), prompt('b', now - 60_000)], [], from, now);
+  const stages = stageCrowds(spots);
+  expect(stages.map((s) => s.id).sort()).toEqual(['arena', 'central']);
+  const biggestSpot = Math.max(...hotspots(spots).map((h) => h.people));
+  for (const s of stages) {
+    expect(s.people).toBeGreaterThan(biggestSpot);
+    expect(groups(stagePeople(spots, s.id)).reduce((n, g) => n + g.count, 0)).toBe(s.people);
   }
 });

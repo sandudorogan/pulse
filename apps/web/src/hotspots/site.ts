@@ -122,11 +122,14 @@ export const inStageFront = (p: readonly [number, number]) => STAGE_FRONTS.some(
 
 /** Inside a stage front, or within `margin` drawing units of its edge: still the stage crowd. */
 export function nearStageFront(p: readonly [number, number], margin: number): boolean {
-  return STAGE_FRONTS.some((f) => {
-    if (inside(p, f.area)) return true;
-    const pts = f.area.map(view);
-    return pts.some((a, i) => toSegment(p, a, pts[(i + 1) % pts.length]!) <= margin);
-  });
+  return STAGE_FRONTS.some((f) => nearFront(p, f.area, margin));
+}
+
+/** Inside this stage front, or within `margin` drawing units of its edge. */
+export function nearFront(p: readonly [number, number], area: Pt[], margin: number): boolean {
+  if (inside(p, area)) return true;
+  const pts = area.map(view);
+  return pts.some((a, i) => toSegment(p, a, pts[(i + 1) % pts.length]!) <= margin);
 }
 
 function toSegment([x, y]: readonly [number, number], [ax, ay]: Pt, [bx, by]: Pt): number {
