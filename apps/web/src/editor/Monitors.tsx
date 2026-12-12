@@ -3,7 +3,7 @@ import type { Clip, Segment } from '@pulse/shared';
 import Hls from 'hls.js/light';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { clock } from '../ui';
-import { playlistPosition } from './time';
+import { momentAt, playlistPosition } from './time';
 
 /** A jump asked for by the timeline or the grid. A new id repeats the same time. */
 export interface Seek {
@@ -40,9 +40,18 @@ export function MasterMonitor(props: {
   follow: Follow | null;
   now: number;
   onTime: (time: number) => void;
+  /** The person dragged the feed's own progress bar to this moment. */
+  onScrub: (time: number) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const player = useRef<Hls | null>(null);
+  // Set before a seek this code makes, so only a person's seeks are passed on.
+  const driven = useRef(false);
+  const moveTo = (seconds: number) => {
+    if (!video.current) return;
+    driven.current = true;
+    video.current.currentTime = seconds;
+  };
   const ready = props.segments.length > 0;
 
   useEffect(() => {
@@ -64,7 +73,7 @@ export function MasterMonitor(props: {
 
   const position = props.seek ? playlistPosition(props.segments, props.seek.time) : null;
   useEffect(() => {
-    if (position !== null && video.current) video.current.currentTime = position;
+    if (position !== null) moveTo(position);
     // Only a new request seeks: later segments must not pull the player back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.seek?.id]);
@@ -72,13 +81,13 @@ export function MasterMonitor(props: {
   useEffect(() => {
     const feed = video.current;
     if (!feed || !props.follow) return;
-    // A paused clip only stops the feed; where it stands is left as it is.
-    if (!props.follow.playing) return feed.pause();
     const at = playlistPosition(props.segments, props.follow.time);
     // No footage for that moment: hold still rather than show another one.
     if (at === null) return feed.pause();
-    if (Math.abs(feed.currentTime - at) > DRIFT_SECONDS) feed.currentTime = at;
-    if (feed.paused) void feed.play().catch(() => {});
+    // Paused or playing, the feed shows the clip's moment; scrubbing a paused clip moves it too.
+    if (Math.abs(feed.currentTime - at) > DRIFT_SECONDS) moveTo(at);
+    if (!props.follow.playing) feed.pause();
+    else if (feed.paused) void feed.play().catch(() => {});
     // Segments arriving must not move the feed, only the clip does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.follow]);
@@ -118,6 +127,14 @@ export function MasterMonitor(props: {
             const at = player.current?.playingDate?.getTime();
             if (at && !e.currentTarget.paused) props.onTime(at);
           }}
+          onSeeking={(e) => {
+            if (driven.current) {
+              driven.current = false;
+              return;
+            }
+            const at = momentAt(props.segments, e.currentTarget.currentTime);
+            if (at !== null) props.onScrub(at);
+          }}
         />
       ) : (
         <p className="text-sm text-muted">No camera footage yet.</p>
@@ -136,9 +153,11 @@ function checkNote(clip: Clip | null): string | null {
   return reasons ? `Automatic check · ${reasons}` : null;
 }
 
-export function ClipMonitor({ clip, seek, sync, covered, onSync, onPlayback }: {
+export function ClipMonitor({ clip, seek, scrub, sync, covered, onSync, onPlayback }: {
   clip: Clip | null;
   seek: Seek | null;
+  /** The feed was scrubbed to this moment: show it too, if this clip covers it. */
+  scrub: Seek | null;
   sync: boolean;
   /** False when the camera has nothing for the moment this clip was filmed. */
   covered: boolean;
@@ -161,6 +180,26 @@ export function ClipMonitor({ clip, seek, sync, covered, onSync, onPlayback }: {
   };
   // Set when the clip is stopped by a jump elsewhere, so the feed keeps playing there.
   const quietPause = useRef(false);
+  // Set before a seek this code makes, so it is not reported back to the feed.
+  const driven = useRef(false);
+  const moveTo = (seconds: number) => {
+    if (!video.current) return;
+    driven.current = true;
+    video.current.currentTime = seconds;
+  };
+  useEffect(() => {
+    const player = video.current;
+    if (!player || !clip || !scrub) return;
+    const into = (scrub.time - clip.recordedAt) / 1000;
+    if (into >= 0 && into <= clip.durationMs / 1000) {
+      if (Math.abs(player.currentTime - into) > 0.1) moveTo(into);
+    } else if (!player.paused) {
+      // The feed went where this clip has nothing: stop it without stopping the feed.
+      quietPause.current = true;
+      player.pause();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrub?.id]);
   useEffect(() => {
     const player = video.current;
     if (!player) return;
@@ -169,7 +208,7 @@ export function ClipMonitor({ clip, seek, sync, covered, onSync, onPlayback }: {
       quietPause.current = true;
       player.pause();
     }
-    player.currentTime = offset();
+    moveTo(offset());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seek?.id]);
 
@@ -212,11 +251,13 @@ export function ClipMonitor({ clip, seek, sync, covered, onSync, onPlayback }: {
             // A clip that runs out also pauses; the feed carries on past it.
             else if (!e.currentTarget.ended) report(false);
           }}
-          onSeeked={(e) => !e.currentTarget.paused && report(true)}
-          onTimeUpdate={(e) => !e.currentTarget.paused && report(true)}
-          onLoadedMetadata={(e) => {
-            e.currentTarget.currentTime = offset();
+          onSeeking={(e) => {
+            if (driven.current) driven.current = false;
+            // Dragging the clip's bar moves the feed, paused or playing.
+            else report(!e.currentTarget.paused);
           }}
+          onTimeUpdate={(e) => !e.currentTarget.paused && report(true)}
+          onLoadedMetadata={() => moveTo(offset())}
         />
       ) : (
         <p className="text-sm text-muted">Pick a clip, or a moment on the timeline.</p>
