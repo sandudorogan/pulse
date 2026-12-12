@@ -3,7 +3,7 @@ import {
   API_PREFIX, KEY_HEADER,
   type AckRequest, type ActivePromptResponse, type ClipResponse, type ClipUploadFields,
   type DevicePatchRequest, type DeviceResponse, type DeviceUpsertRequest,
-  type ScheduleImportRequest, type ScheduleImportResponse, type SegmentResponse,
+  type ScheduleImportRequest, type ScheduleImportResponse, type ScheduleResponse, type SegmentResponse,
   type SegmentUploadFields, type TimeResponse,
 } from '@pulse/shared';
 
@@ -71,6 +71,7 @@ export class PulseApi {
   uploadSegment(fields: SegmentUploadFields, file: Blob) {
     return this.request<SegmentResponse>('POST', '/segments', toForm(fields, file), UPLOAD_TIMEOUT_MS);
   }
+  schedule() { return this.request<ScheduleResponse>('GET', '/schedule'); }
   importSchedule(body: ScheduleImportRequest) {
     return this.request<ScheduleImportResponse>('POST', '/schedule/import', body);
   }

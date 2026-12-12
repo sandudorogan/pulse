@@ -1,4 +1,3 @@
-// Prompt screen: countdown, ready, recording, done, saved, expired (tech spec 6).
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -18,7 +17,7 @@ import { addClip } from '../../uploads';
 import { Button, s } from '../../ui';
 import { theme } from '../../theme';
 
-type Phase = 'loading' | 'countdown' | 'ready' | 'recording' | 'done' | 'saved' | 'expired' | 'filmed';
+type Phase = 'loading' | 'countdown' | 'ready' | 'recording' | 'done' | 'expired';
 
 const RING = 48; // 84 pt ring plus room for the 6 pt arc
 const STROKE = 6;
@@ -28,13 +27,15 @@ export default function PromptScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const offset = useStore((st) => st.clockOffsetMs);
   const stored = useStore((st) => (st.lastPrompt?.promptId === id ? st.lastPrompt : null));
-  const alreadyFilmed = useStore((st) => st.filmed.includes(id));
-  const [prompt, setPrompt] = useState<PromptMessage | null>(stored);
-  const [now, setNow] = useState(() => serverNow(offset));
+  const [alreadyFilmed, setAlreadyFilmed] = useState(() => getState().filmed.includes(id));
+  const [fetched, setFetched] = useState<PromptMessage | null>(null);
+  const prompt = stored ?? fetched;
+  const [localNow, setLocalNow] = useState(Date.now);
+  const now = localNow + offset;
   const [cameraReady, setCameraReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recStart, setRecStart] = useState(0);
-  const [result, setResult] = useState<'done' | 'saved' | null>(null);
+  const [done, setDone] = useState(false);
   const [camPerm, requestCam] = useCameraPermissions();
   const [micPerm, requestMic] = useMicrophonePermissions();
   const camRef = useRef<CameraView>(null);
@@ -44,36 +45,51 @@ export default function PromptScreen() {
 
   // Mark this screen open, ack "opened", and load the prompt if we came from a link.
   useEffect(() => {
+    if (alreadyFilmed) {
+      router.replace('/');
+      return;
+    }
     setOpenPrompt(id);
     void ack(id, 'opened');
     if (!stored) {
       api.activePrompt(getState().deviceId)
-        .then((r) => { if (r.prompt?.promptId === id) setPrompt(r.prompt); else setPrompt(null); })
-        .catch(() => setPrompt(null))
+        .then(({ prompt, filmed }) => {
+          if (prompt?.promptId !== id) return;
+          if (filmed) {
+            markFilmed(id);
+            setAlreadyFilmed(true);
+          } else setFetched(prompt);
+        })
+        .catch(() => setFetched(null))
         .finally(() => setLoaded(true));
     }
     return () => setOpenPrompt(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
-  useEffect(() => { if (stored) setPrompt(stored); }, [stored]);
+  }, [id, alreadyFilmed, stored]);
 
   useEffect(() => {
+    if (alreadyFilmed) return;
     if (camPerm && !camPerm.granted && camPerm.canAskAgain) void requestCam();
     if (micPerm && !micPerm.granted && micPerm.canAskAgain) void requestMic();
-  }, [camPerm, micPerm, requestCam, requestMic]);
+  }, [alreadyFilmed, camPerm, micPerm, requestCam, requestMic]);
 
   // Clock tick: fast while recording for the ring, otherwise 10 per second.
   useEffect(() => {
-    const t = setInterval(() => setNow(serverNow(getState().clockOffsetMs)), recording ? 33 : 100);
+    const t = setInterval(() => setLocalNow(Date.now()), recording ? 33 : 100);
     return () => clearInterval(t);
   }, [recording]);
 
-  const phase: Phase = !prompt
-    ? (loaded ? 'expired' : 'loading')
-    : result ?? (recording ? 'recording'
-      : alreadyFilmed ? 'filmed'
-      : now < prompt.showAt ? 'countdown'
-      : now < prompt.expiresAt ? 'ready' : 'expired');
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => router.replace('/'), 700);
+    return () => clearTimeout(timer);
+  }, [done]);
+
+  const phase: Phase = done ? 'done'
+    : alreadyFilmed ? 'loading'
+    : !prompt ? (loaded ? 'expired' : 'loading')
+    : recording ? 'recording'
+    : now < prompt.showAt ? 'countdown'
+    : now < prompt.expiresAt ? 'ready' : 'expired';
 
   // Second haptic at zero.
   useEffect(() => {
@@ -88,6 +104,7 @@ export default function PromptScreen() {
     if (!prompt || phase !== 'ready' || !cameraReady || !camRef.current) return;
     const startedLocal = Date.now();
     const recordedAt = serverNow(getState().clockOffsetMs);
+    setLocalNow(startedLocal);
     setRecStart(startedLocal);
     setRecording(true);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -106,8 +123,6 @@ export default function PromptScreen() {
         setTimeout(() => setToast(null), 1500);
         return;
       }
-      setResult('done');
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       addClip({
         id: randomId(),
         promptId: prompt.promptId,
@@ -117,9 +132,10 @@ export default function PromptScreen() {
         durationMs,
         late: recordedAt - prompt.showAt > LATE_AFTER_SECONDS * 1000,
       });
+      setDone(true);
       markFilmed(prompt.promptId);
       endSystemCountdown(prompt.promptId);
-      setTimeout(() => setResult('saved'), 900);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (e) {
       console.warn('recordAsync failed', e);
       setRecording(false);
@@ -132,7 +148,7 @@ export default function PromptScreen() {
 
   const showCamera = !!camPerm?.granted && (phase === 'countdown' || phase === 'ready' || phase === 'recording' || phase === 'done');
   const secs = prompt ? Math.max(0, Math.ceil((prompt.showAt - now) / 1000)) : 0;
-  const elapsed = recording ? Math.min(RECORD_MAX_SECONDS * 1000, Date.now() - recStart) : 0;
+  const elapsed = recording ? Math.min(RECORD_MAX_SECONDS * 1000, localNow - recStart) : 0;
 
   const holdable = phase === 'ready' || phase === 'recording';
   return (
@@ -159,11 +175,11 @@ export default function PromptScreen() {
               <Text style={st.recText}>REC {(elapsed / 1000).toFixed(1)}s</Text>
             </View>
           ) : (
-            <Text style={[s.body, { fontWeight: '800' }]}>{prompt?.label ?? 'Festival Pulse'}</Text>
+            <Text style={[s.body, st.recPill, { fontWeight: '800', flexShrink: 1 }]}>{prompt?.label ?? 'Festival Pulse'}</Text>
           )}
-          {phase !== 'recording' && (
-            <Pressable onPress={() => router.back()} hitSlop={16}>
-              <Text style={[s.title, { color: theme.color.textDim }]}>✕</Text>
+          {phase !== 'recording' && !done && (
+            <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/')} hitSlop={16}>
+              <Text style={[s.title, st.recPill]}>✕</Text>
             </Pressable>
           )}
         </View>
@@ -183,27 +199,12 @@ export default function PromptScreen() {
               <Button title="Back to home" kind="ghost" onPress={() => router.replace('/')} style={{ marginTop: theme.space.lg }} />
             </>
           )}
-          {phase === 'filmed' && (
-            <>
-              <Text style={s.title}>You already filmed this one ✓</Text>
-              <Button title="My clips" kind="ghost" onPress={() => router.replace('/clips')} style={{ marginTop: theme.space.lg }} />
-            </>
-          )}
-          {phase === 'saved' && (
-            <>
-              <Text style={[s.hero, { color: theme.color.accent }]}>✓</Text>
-              <Text style={s.title}>You're in the raffle</Text>
-              <Text style={s.dim}>Your clip is uploading.</Text>
-              <Button title="My clips →" onPress={() => router.replace('/clips')} style={{ marginTop: theme.space.lg, alignSelf: 'stretch' }} />
-              <Button title="Back to home" kind="ghost" onPress={() => router.replace('/')} style={{ marginTop: theme.space.sm, alignSelf: 'stretch' }} />
-            </>
-          )}
         </View>
 
         {(phase === 'ready' || phase === 'recording' || phase === 'done') && (
           <View style={st.bottom}>
             {toast && <Text style={[st.recPill, st.recText, { marginBottom: theme.space.md }]}>{toast}</Text>}
-            {phase === 'ready' && <Text style={[s.body, { fontWeight: '800', marginBottom: theme.space.md }]}>Hold to film · 10 s max</Text>}
+            {phase === 'ready' && <Text style={[s.body, st.recPill, { fontWeight: '800', marginBottom: theme.space.md }]}>Hold to film · 10 s max</Text>}
             <HoldTarget
               phase={phase}
               progress={elapsed / (RECORD_MAX_SECONDS * 1000)}
@@ -216,7 +217,7 @@ export default function PromptScreen() {
 }
 
 function HoldTarget({ phase, progress }: { phase: Phase; progress: number }) {
-  const pulse = useRef(new Animated.Value(1)).current;
+  const [pulse] = useState(() => new Animated.Value(1));
   useEffect(() => {
     if (phase !== 'ready') { pulse.setValue(1); return; }
     const loop = Animated.loop(Animated.sequence([
