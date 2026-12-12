@@ -8,20 +8,28 @@ const BINS = 80;
 const CLICK_PIXELS = 4;
 // Up to this many clips in view, each is drawn on its own; beyond, a density chart.
 const CLIP_BLOCKS = 40;
+// Expanded, every clip gets a thumbnail block, up to this many.
+const EXPANDED_BLOCKS = 200;
 const LANES = 4;
+const EXPANDED_LANES = 12;
+const LANE_PX = 52;
+const EXPANDED_KEY = 'pulse-clips-expanded';
 
-/** Spreads overlapping clips over a few lanes, first free lane wins. */
-function lanes(clips: Clip[]): Map<string, number> {
-  const ends = new Array<number>(LANES).fill(-Infinity);
-  const out = new Map<string, number>();
+/** Spreads overlapping clips over lanes, first free lane wins; past `most`, they share. */
+function lanes(clips: Clip[], most: number): { lane: Map<string, number>; used: number } {
+  const ends: number[] = [];
+  const lane = new Map<string, number>();
   for (const c of [...clips].sort((a, b) => a.recordedAt - b.recordedAt)) {
-    let lane = ends.findIndex((end) => end <= c.recordedAt);
-    if (lane < 0) lane = ends.indexOf(Math.min(...ends));
-    ends[lane] = c.recordedAt + c.durationMs;
-    out.set(c.id, lane);
+    let at = ends.findIndex((end) => end <= c.recordedAt);
+    if (at < 0) at = ends.length < most ? ends.length : ends.indexOf(Math.min(...ends));
+    ends[at] = c.recordedAt + c.durationMs;
+    lane.set(c.id, at);
   }
-  return out;
+  return { lane, used: ends.length };
 }
+
+// Written out whole so Tailwind finds the class names.
+const statusBorder = (c: Clip) => (c.status === 'rejected' ? 'border-danger' : c.status === 'kept' ? 'border-live' : 'border-clip');
 
 const zoomButton = 'rounded-full border border-line px-3 py-1 disabled:opacity-40';
 
@@ -46,6 +54,7 @@ export function Timeline(props: {
   const area = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; time: number } | null>(null);
   const [preview, setPreview] = useState<Range | null>(null);
+  const [expanded, setExpanded] = useState(() => localStorage.getItem(EXPANDED_KEY) === '1');
 
   const left = (t: number) => `${((t - view.from) / (view.to - view.from)) * 100}%`;
   const width = (from: number, to: number) => `${((to - from) / (view.to - view.from)) * 100}%`;
@@ -57,8 +66,11 @@ export function Timeline(props: {
   const between = (a: number, b: number) => ({ from: Math.min(a, b), to: Math.max(a, b) });
 
   const inView = props.clips.filter((c) => c.recordedAt + c.durationMs >= view.from && c.recordedAt <= view.to);
-  const blocks = inView.length <= CLIP_BLOCKS && view.to - view.from <= 20 * 60_000;
-  const lane = lanes(inView);
+  const blocks = expanded
+    ? inView.length <= EXPANDED_BLOCKS
+    : inView.length <= CLIP_BLOCKS && view.to - view.from <= 20 * 60_000;
+  const { lane, used } = lanes(inView, expanded ? EXPANDED_LANES : LANES);
+  const clipsHeight = expanded && blocks ? Math.max(1, used) * LANE_PX + 4 : 36;
   const bins = countBins(props.clips.map((c) => c.recordedAt), view, BINS);
   const { marks, step } = ticks(view);
   const zoomed = view.from > props.full.from || view.to < props.full.to;
@@ -84,7 +96,30 @@ export function Timeline(props: {
   }, []);
   const peak = Math.max(1, ...bins);
   const selection = preview ?? props.selection;
-  const labels = [...props.stages, 'Master', 'Clips'];
+
+  // Expanded on the whole night, thumbnails are slivers: zoom to where the clips are.
+  function zoomToClips() {
+    if (!props.clips.length || view.to - view.from <= 20 * 60_000) return;
+    const from = Math.min(...props.clips.map((c) => c.recordedAt));
+    const to = Math.max(...props.clips.map((c) => c.recordedAt + c.durationMs));
+    zoomTo(scaled({ from, to }, 1.3));
+  }
+
+  function toggle() {
+    const next = !expanded;
+    setExpanded(next);
+    localStorage.setItem(EXPANDED_KEY, next ? '1' : '0');
+    if (next) zoomToClips();
+  }
+
+  // Once, when the page opens expanded and the clips arrive. Whole night still works after.
+  const openedZoom = useRef(false);
+  useEffect(() => {
+    if (openedZoom.current || !expanded || !props.clips.length) return;
+    openedZoom.current = true;
+    zoomToClips();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.clips.length]);
 
   return (
     <section className="rounded-2xl border border-line bg-panel p-3">
@@ -99,7 +134,17 @@ export function Timeline(props: {
       </div>
       <div className="flex gap-3">
         <div className="w-28 shrink-0 pt-6 text-xs text-muted">
-          {labels.map((name) => <p key={name} className="h-9 truncate leading-9" title={name}>{name}</p>)}
+          {[...props.stages, 'Master'].map((name) => <p key={name} className="h-9 truncate leading-9" title={name}>{name}</p>)}
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={expanded}
+            title={expanded ? 'Collapse the clips' : 'Expand the clips to see thumbnails'}
+            className="flex h-9 items-center gap-1.5 hover:text-ink"
+          >
+            <span className={`inline-block transition-transform ${expanded ? 'rotate-90' : ''}`}>▸</span>
+            Clips {inView.length > 0 && <span className="tabular-nums">({inView.length})</span>}
+          </button>
         </div>
         <div
           ref={area}
@@ -159,8 +204,36 @@ export function Timeline(props: {
             ))}
           </Track>
 
-          <Track>
-            {blocks ? (
+          <Track height={clipsHeight}>
+            {blocks && expanded ? (
+              inView.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  title={`${hourMinute(c.recordedAt)} · ${Math.round(c.durationMs / 1000)} s · ${c.status}`}
+                  aria-label={`Clip at ${new Date(c.recordedAt).toLocaleTimeString('en-GB')}`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => props.onFocus(c)}
+                  className={`absolute flex min-w-2 items-end overflow-hidden rounded-md border-2 bg-surface-2 pb-0.5 text-left text-[11px] tabular-nums ${statusBorder(c)} ${
+                    c.id === props.focused ? 'outline-2 outline-offset-1 outline-ink' : ''
+                  } ${c.status === 'rejected' ? 'opacity-60' : ''}`}
+                  style={{
+                    left: left(c.recordedAt),
+                    width: width(c.recordedAt, c.recordedAt + c.durationMs),
+                    top: 2 + lane.get(c.id)! * LANE_PX,
+                    height: LANE_PX - 4,
+                    // A filmstrip, as an editing timeline shows it: the thumbnail repeated along the clip.
+                    backgroundImage: c.thumbUrl ? `url(${c.thumbUrl})` : undefined,
+                    backgroundSize: 'auto 100%',
+                    backgroundRepeat: 'repeat-x',
+                  }}
+                >
+                  <span className="ml-1 truncate rounded bg-black/70 px-1 text-ink">
+                    {new Date(c.recordedAt).toLocaleTimeString('en-GB')} · {Math.round(c.durationMs / 1000)} s
+                  </span>
+                </button>
+              ))
+            ) : blocks ? (
               inView.map((c) => (
                 <button
                   key={c.id}
@@ -213,6 +286,6 @@ export function Timeline(props: {
   );
 }
 
-const Track = ({ children }: { children: ReactNode }) => (
-  <div className="relative h-9 border-t border-line">{children}</div>
+const Track = ({ children, height = 36 }: { children: ReactNode; height?: number }) => (
+  <div className="relative border-t border-line transition-[height]" style={{ height }}>{children}</div>
 );
