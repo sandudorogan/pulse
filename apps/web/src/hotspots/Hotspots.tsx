@@ -8,7 +8,7 @@
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { card, heading } from '../ui';
-import { filming, groups, hotspots, HOTSPOT_RADIUS, STAGE_GROUP_SIZE, spotPeople, stageCrowds, stagePeople, type Group, type Hotspot, type Spot, type StageCrowd } from './crowd';
+import { AREAS, areaOf, filming, groups, hotspots, HOTSPOT_RADIUS, STAGE_GROUP_SIZE, spotPeople, stageCrowds, stagePeople, type AreaId, type Group, type Hotspot, type Spot, type StageCrowd } from './crowd';
 import { inStageFront, path, PLACES, SITE, STAGE_FRONTS, view, VIEW_H, VIEW_W, type Pt } from './site';
 
 /** What part of the map shows: how far in, and the point (drawing units) at the middle. */
@@ -37,7 +37,24 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tick, prompts.length, Math.floor(from / 2000)],
   );
-  const spotsFound = useMemo(() => hotspots(spots), [spots]);
+  // Areas the viewer has switched off: a sponsor does not need the stages, always the busiest.
+  const [hidden, setHidden] = useState<ReadonlySet<AreaId>>(new Set());
+  const areas = useMemo(() => spots.map(areaOf), [spots]);
+  const shown = useMemo(() => (hidden.size ? spots.filter((_, i) => !hidden.has(areas[i]!)) : spots), [spots, areas, hidden]);
+  const perArea = useMemo(() => {
+    const counts = new Map<AreaId, number>();
+    for (const a of areas) counts.set(a, (counts.get(a) ?? 0) + 1);
+    return counts;
+  }, [areas]);
+  const spotsFound = useMemo(() => hotspots(shown, 5, spots.length), [shown, spots.length]);
+  const stagesShown = !hidden.has('stages');
+  const toggle = (id: AreaId) => {
+    const next = new Set(hidden);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setHidden(next);
+  };
+  const sponsorView = hidden.size === 1 && hidden.has('stages');
   const [mapView, setMapView] = useState<MapView>(WHOLE);
   const figure = useRef<HTMLElement>(null);
   const stages = useMemo(() => stageCrowds(spots), [spots]);
@@ -48,8 +65,8 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
   const opened = openIndex >= 0 ? spotsFound[openIndex]! : null;
   const openStage = stages.find((s) => s.id === openStageId) ?? null;
   const openGroups = useMemo(
-    () => (opened ? groups(spotPeople(spots, opened)) : openStage ? groups(stagePeople(spots, openStage.id), STAGE_GROUP_SIZE) : []),
-    [spots, opened, openStage],
+    () => (opened ? groups(spotPeople(shown, opened)) : openStage && stagesShown ? groups(stagePeople(spots, openStage.id), STAGE_GROUP_SIZE) : []),
+    [spots, shown, opened, openStage, stagesShown],
   );
   const changeView = (next: MapView) => {
     setMapView(next);
@@ -81,10 +98,47 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
         For the sponsor team: the busiest spots where people have their phones out, away from the stages. Send the team there.
       </p>
 
+      <div role="group" aria-label="What the map shows" className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+        <span className="mr-1 font-bold text-muted">Show</span>
+        <button type="button" aria-pressed={!hidden.size} onClick={() => setHidden(new Set())} className={chip(!hidden.size, true)}>
+          Everything
+        </button>
+        <button
+          type="button"
+          aria-pressed={sponsorView}
+          onClick={() => {
+            setHidden(new Set<AreaId>(['stages']));
+            if (openStageId) changeView(WHOLE);
+          }}
+          className={chip(sponsorView, true)}
+          title="Everything but the stages, which are always the busiest"
+        >
+          Sponsor view
+        </button>
+        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+        {AREAS.map((a) => {
+          const on = !hidden.has(a.id);
+          return (
+            <button
+              key={a.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => {
+                toggle(a.id);
+                if (a.id === 'stages' && on && openStageId) changeView(WHOLE);
+              }}
+              className={chip(on, false)}
+            >
+              {a.label} <span className="tabular-nums opacity-70">{(perArea.get(a.id) ?? 0).toLocaleString('en-US')}</span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <SiteMap
           ref={figure}
-          spots={spots}
+          spots={shown}
           hotspots={spotsFound}
           empty={!prompts.length && !spots.length}
           words={words}
@@ -93,7 +147,7 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
           opened={openIndex}
           openGroups={openGroups}
           onOpen={(i) => zoomTo(spotsFound[i]!)}
-          stages={stages}
+          stages={stagesShown ? stages : []}
           openStage={openStage?.id ?? null}
           onOpenStage={(id) => zoomToStage(stages.find((s) => s.id === id)!)}
         />
@@ -122,7 +176,9 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
               ))}
             </ol>
           ) : (
-            <p className="text-sm text-muted">No alerts sent {words}. Fire one from the master panel and the spots show here.</p>
+            <p className="text-sm text-muted">
+              {spots.length ? 'Nobody filming in the areas shown. Switch more on above.' : `No alerts sent ${words}. Fire one from the master panel and the spots show here.`}
+            </p>
           )}
           {spots.length > 0 && (
             <>
@@ -148,6 +204,7 @@ export function Hotspots({ prompts, clips, from, now, words }: { prompts: Prompt
             </>
           )}
           <p className="mt-4 text-xs text-muted">
+            {hidden.size > 0 && `${shown.length.toLocaleString('en-US')} shown on the map. `}
             {spots.length.toLocaleString('en-US')} people filmed for {prompts.length} {prompts.length === 1 ? 'alert' : 'alerts'}.
             Positions are simulated: phones do not send their location yet.
           </p>
@@ -556,4 +613,11 @@ function paintHeat(canvas: HTMLCanvasElement, spots: Spot[]) {
     image.data[i * 4 + 3] = 235 * rise * rise * (3 - 2 * rise);
   }
   ctx.putImageData(image, 0, 0);
+}
+
+/** A filter button: `strong` ones are the presets, filled pink when on; areas get an outline. */
+function chip(on: boolean, strong: boolean): string {
+  const base = 'rounded-full border px-3 py-1 font-bold';
+  if (strong) return `${base} ${on ? 'border-accent bg-accent text-base' : 'border-line text-muted hover:text-ink'}`;
+  return `${base} ${on ? 'border-ink/60 text-ink' : 'border-line text-muted line-through opacity-60 hover:opacity-100'}`;
 }

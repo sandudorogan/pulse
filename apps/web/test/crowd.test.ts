@@ -1,6 +1,6 @@
 import type { Clip, PromptDetail } from '@pulse/shared';
 import { expect, test } from 'bun:test';
-import { filming, groups, hotspots, spotPeople, stageCrowds, stagePeople } from '../src/hotspots/crowd';
+import { AREAS, areaOf, filming, groups, hotspots, spotPeople, stageCrowds, stagePeople } from '../src/hotspots/crowd';
 import { inStageFront } from '../src/hotspots/site';
 
 const prompt = (promptId: string, createdAt: number, kind: 'key' | 'random' = 'random') =>
@@ -65,5 +65,22 @@ test('each stage has a crowd bigger than any sponsor spot, and its groups add up
   for (const s of stages) {
     expect(s.people).toBeGreaterThan(biggestSpot);
     expect(groups(stagePeople(spots, s.id)).reduce((n, g) => n + g.count, 0)).toBe(s.people);
+  }
+});
+
+test('everyone filming falls in one area; the stage area is exactly the stage crowds', () => {
+  const spots = filming([prompt('a', now, 'key'), prompt('b', now - 60_000)], [], from, now);
+  const areas = spots.map(areaOf);
+  const inStages = areas.filter((a) => a === 'stages').length;
+  expect(inStages).toBe(stageCrowds(spots).reduce((n, s) => n + s.people, 0));
+  for (const { id } of AREAS) expect(areas.filter((a) => a === id).length).toBeGreaterThan(0);
+});
+
+test('with the stages filtered out, no hotspot is in a stage crowd', () => {
+  const spots = filming([prompt('a', now, 'key')], [], from, now);
+  const shown = spots.filter((s) => areaOf(s) !== 'stages');
+  for (const h of hotspots(shown, 5, spots.length)) {
+    expect(h.share).toBeLessThan(0.2);
+    expect(groups(spotPeople(shown, h)).reduce((n, g) => n + g.count, 0)).toBe(h.people);
   }
 });

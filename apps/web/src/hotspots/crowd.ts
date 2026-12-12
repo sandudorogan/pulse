@@ -130,7 +130,8 @@ export interface Hotspot {
 }
 
 /** The busiest spots away from the stage fronts, busiest first. */
-export function hotspots(spots: Spot[], max = 5): Hotspot[] {
+/** `total`: who a spot's share is out of; everyone given, stages left out, unless said. */
+export function hotspots(spots: Spot[], max = 5, total?: number): Hotspot[] {
   const open = spots.filter((s) => !nearStageFront(s, STAGE_MARGIN));
   if (!open.length) return [];
   const cell = 12;
@@ -158,7 +159,7 @@ export function hotspots(spots: Spot[], max = 5): Hotspot[] {
     if (nearStageFront(at, STAGE_CLEAR) || found.some((h) => Math.hypot(h.at[0] - at[0], h.at[1] - at[1]) < HOTSPOT_GAP)) continue;
     const people = open.filter(([x, y]) => Math.hypot(x - at[0], y - at[1]) <= HOTSPOT_RADIUS).length;
     if (people < 2) continue;
-    found.push({ at, people, share: people / open.length, near: nearest(at) });
+    found.push({ at, people, share: people / (total ?? open.length), near: nearest(at) });
   }
   return found.sort((a, b) => b.people - a.people);
 }
@@ -244,4 +245,42 @@ export function groups(people: Spot[], size = GROUP_SIZE): Group[] {
   return [...cells.values()]
     .map((c) => ({ at: [Math.round(c.x / c.count), Math.round(c.y / c.count)] as Spot, count: c.count }))
     .sort((a, b) => b.count - a.count);
+}
+
+/** The kinds of area people film in, for the map's filters. */
+export const AREAS = [
+  { id: 'stages', label: 'Stages' },
+  { id: 'food', label: 'Food & bars' },
+  { id: 'fun', label: 'Rides & fun' },
+  { id: 'sponsors', label: 'Sponsor booths' },
+  { id: 'beach', label: 'Beach' },
+  { id: 'edges', label: 'Camping & gates' },
+  { id: 'walks', label: 'On the move' },
+] as const;
+export type AreaId = (typeof AREAS)[number]['id'];
+
+const AREA_OF_KIND: Record<Place['kind'], AreaId> = {
+  stage: 'stages', food: 'food', bar: 'food', fun: 'fun', park: 'fun',
+  sponsor: 'sponsors', beach: 'beach', camping: 'edges', entrance: 'edges',
+};
+
+/**
+ * The area someone is filming in: a stage crowd, else the nearest place if they are within its
+ * crowd, else on the move between places.
+ */
+export function areaOf(s: Spot): AreaId {
+  if (nearStageFront(s, STAGE_MARGIN)) return 'stages';
+  let best: Place | null = null;
+  let closest = Infinity;
+  for (const p of PLACES) {
+    if (p.kind === 'stage') continue;
+    const [px, py] = view(p.at);
+    // Measured in the place's own spread, so a wide beach reaches further than a small booth.
+    const d = Math.hypot((s[0] - px) / (p.spread[0] * LOOSE), (s[1] - py) / (p.spread[1] * LOOSE));
+    if (d < closest) {
+      closest = d;
+      best = p;
+    }
+  }
+  return best && closest <= 2 ? AREA_OF_KIND[best.kind] : 'walks';
 }
