@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Alert, Animated, PanResponder, Pressable, StyleSheet, Text, useAnimatedValue, useWindowDimensions, View } from 'react-native';
+import { Slider } from '@expo/ui/community/slider';
 import { useEvent } from 'expo';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { theme } from '../../theme';
@@ -77,9 +78,9 @@ export default function ClipViewer() {
 }
 
 function Playback({ uri, offset }: { uri?: string; offset: Animated.Value }) {
-  const { bottom } = useSafeAreaInsets();
   const player = useVideoPlayer(uri ?? null, p => p.play());
   const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
 
   if (!uri || status === 'error') {
     return (
@@ -89,8 +90,39 @@ function Playback({ uri, offset }: { uri?: string; offset: Animated.Value }) {
     );
   }
 
+  const toggle = () => {
+    if (player.playing) return player.pause();
+    if (player.currentTime >= player.duration) player.replay();
+    player.play();
+  };
+
+  return (
+    <>
+      <Animated.View style={[s.screen, { transform: [{ translateY: offset }] }]}>
+        <VideoView style={s.screen} player={player} nativeControls={false} contentFit="contain" />
+      </Animated.View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={isPlaying ? 'Pause video' : 'Resume video'}
+        style={StyleSheet.absoluteFill}
+        onPress={toggle}
+      />
+      {!isPlaying && status === 'readyToPlay' && (
+        <Controls player={player} uri={uri} onPlay={toggle} />
+      )}
+    </>
+  );
+}
+
+function seek(player: VideoPlayer, time: number) {
+  player.currentTime = time;
+}
+
+function Controls({ player, uri, onPlay }: { player: VideoPlayer; uri: string; onPlay: () => void }) {
+  const { bottom } = useSafeAreaInsets();
+  const [time, setTime] = useState(() => player.currentTime);
+
   const share = async () => {
-    player.pause();
     try {
       const { shareAsync } = await import('expo-sharing');
       await shareAsync(uri, { mimeType: 'video/mp4' });
@@ -100,22 +132,40 @@ function Playback({ uri, offset }: { uri?: string; offset: Animated.Value }) {
   };
 
   return (
-    <>
-      <Animated.View style={[s.screen, { transform: [{ translateY: offset }] }]}>
-        <VideoView style={s.screen} player={player} nativeControls contentFit="contain" />
-      </Animated.View>
+    <View style={[styles.controls, { bottom: bottom + space.md }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Play video"
+        onPress={onPlay}
+        style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+      >
+        <Svg width={24} height={24} viewBox="0 0 24 24">
+          <Path d="M6 4v16l14-8z" fill={color.text} />
+        </Svg>
+      </Pressable>
+      <Slider
+        accessibilityLabel="Video position"
+        style={styles.slider}
+        minimumTrackTintColor={color.accent}
+        maximumValue={player.duration}
+        value={time}
+        onValueChange={value => {
+          setTime(value);
+          seek(player, value);
+        }}
+      />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Share video"
         onPress={share}
-        style={({ pressed }) => [styles.share, { bottom: bottom + space.md }, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.action, pressed && styles.pressed]}
       >
-        <Svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke={color.text}
+        <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={color.text}
           strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
           <Path d="M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
         </Svg>
       </Pressable>
-    </>
+    </View>
   );
 }
 
@@ -124,10 +174,12 @@ const styles = StyleSheet.create({
     position: 'absolute', left: space.md, width: 44, height: 44, borderRadius: radius.pill,
     backgroundColor: color.surface, alignItems: 'center', justifyContent: 'center',
   },
-  share: {
-    position: 'absolute', right: space.md, width: 64, height: 64,
-    alignItems: 'center', justifyContent: 'center',
+  controls: {
+    position: 'absolute', left: space.md, right: space.md, flexDirection: 'row', alignItems: 'center',
+    backgroundColor: color.scrim, borderRadius: radius.pill, padding: space.sm, gap: space.sm,
   },
+  action: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  slider: { flex: 1 },
   pressed: { opacity: 0.8 },
   error: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg },
 });
