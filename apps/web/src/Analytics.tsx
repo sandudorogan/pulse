@@ -4,14 +4,11 @@
 import type { Clip, ScheduleResponse, ScheduleSlot } from '@pulse/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { request } from './api';
+import { BLOCK_MIN, busyBlocks } from './busy';
 import { Hotspots } from './hotspots/Hotspots';
 import { usePanel } from './panel';
 import { card, clock, heading, Shell, useAccessKey, useServerNow } from './ui';
 
-/** Clips are grouped into blocks of this many minutes for "Busiest moments". */
-const BLOCK_MIN = 5;
-/** The chart always spans at least this many blocks: an hour. */
-const MIN_BLOCKS = 12;
 
 export function Analytics() {
   const key = useAccessKey();
@@ -99,24 +96,7 @@ function outOf10(part: number, whole: number): string {
 
 /** Videos per 5-minute block, for the last 3 hours with videos. A taller bar means more people filming. */
 function Busiest({ clips }: { clips: Clip[] }) {
-  const blocks = useMemo(() => {
-    if (!clips.length) return [];
-    const size = BLOCK_MIN * 60_000;
-    const last = Math.max(...clips.map((c) => c.recordedAt));
-    const from = Math.floor((last - 3 * 3_600_000) / size) * size;
-    const counts = new Map<number, number>();
-    for (const c of clips) {
-      if (c.recordedAt < from) continue;
-      const at = Math.floor(c.recordedAt / size) * size;
-      counts.set(at, (counts.get(at) ?? 0) + 1);
-    }
-    // At least an hour across, so one busy block is one bar, not the whole chart.
-    const end = Math.floor(last / size) * size;
-    const first = Math.min(...counts.keys(), end - (MIN_BLOCKS - 1) * size);
-    const list: { at: number; count: number }[] = [];
-    for (let at = first; at <= end; at += size) list.push({ at, count: counts.get(at) ?? 0 });
-    return list;
-  }, [clips]);
+  const blocks = useMemo(() => busyBlocks(clips.map((c) => c.recordedAt)), [clips]);
 
   const max = Math.max(1, ...blocks.map((b) => b.count));
   const top = [...blocks].sort((a, b) => b.count - a.count).filter((b) => b.count > 0).slice(0, 3);
