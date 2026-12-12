@@ -1,85 +1,48 @@
 // The master panel (mockup 7): stages on the left, prompts and delivery on the right.
 import {
   EXPIRY_SECONDS, LEAD_SECONDS,
-  type Delivery, type Device, type PromptCreateRequest, type PromptDetail, type PromptKind,
-  type ScheduleResponse,
+  type Clip, type ClipStatus, type Device, type PromptCreateRequest, type PromptDetail, type PromptKind,
 } from '@pulse/shared';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { panelSocket, request } from './api';
+import { useState, type ReactNode } from 'react';
+import { request } from './api';
+import { beforeZero, usePanel } from './panel';
 import { card, clock, control, heading, Shell, useAccessKey, useServerNow } from './ui';
 
-const DEFAULT_STAGES = ['Main Stage', 'Secondary Stage'];
 const LEADS = [5, LEAD_SECONDS, 30, 60];
 const EXPIRIES = [300, EXPIRY_SECONDS, 900, 1800];
 
 export function Operator() {
   const [key, setKey] = useAccessKey();
   const now = useServerNow(key);
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [prompts, setPrompts] = useState<PromptDetail[]>([]);
-  const [stages, setStages] = useState(DEFAULT_STAGES);
-  const [live, setLive] = useState(false);
-  const [error, setError] = useState('');
+  const { devices, prompts, clips, stages, live, error, setError, fail, loadPrompts } = usePanel(key);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
-
-  const fail = useCallback((e: Error) => setError(e.message), []);
-
-  const loadPrompts = useCallback(() => {
-    request<PromptDetail[]>(key, '/prompts').then(setPrompts).catch(fail);
-  }, [key, fail]);
-
-  const load = useCallback(() => {
-    request<Device[]>(key, '/devices')
-      .then((list) => {
-        setDevices(list);
-        setError('');
-      })
-      .catch(fail);
-    loadPrompts();
-    // The schedule route may not exist yet; the default stages stand in.
-    request<ScheduleResponse>(key, '/schedule')
-      .then((slots) => {
-        const names = [...new Set(slots.map((s) => s.stage))];
-        setStages(names.length ? names : DEFAULT_STAGES);
-      })
-      .catch(() => {});
-  }, [key, fail, loadPrompts]);
-
-  useEffect(() => {
-    if (!key) return;
-    load();
-    return panelSocket(
-      key,
-      () => {
-        setLive(true);
-        load();
-      },
-      () => setLive(false),
-      (event) => {
-        if (event.type === 'device') {
-          setDevices((list) =>
-            list.some((d) => d.id === event.device.id)
-              ? list.map((d) => (d.id === event.device.id ? event.device : d))
-              : [...list, event.device],
-          );
-        } else if (event.type === 'delivery') {
-          setPrompts((list) => list.map((p) => withDelivery(p, event.delivery)));
-        } else if (event.type === 'schedule') {
-          load();
-        } else if (event.type === 'prompt' || event.type === 'clip') {
-          loadPrompts();
-        }
-      },
-    );
-  }, [key, load, loadPrompts]);
 
   const phones = devices.filter((d) => d.role === 'attendee');
   const enrolled = phones.filter((d) => d.joined);
   const targets = enrolled.filter((d) => !skipped.has(d.id));
   const last = prompts[0];
+  const lastClips = last ? clips.filter((c) => c.promptId === last.promptId) : [];
+  const unprompted = clips.filter((c) => c.promptId === '').length;
 
   return (
-    <Shell title="Master panel" accessKey={key} onKey={setKey} now={now} live={live} error={error}>
+    <Shell
+      title="Master panel"
+      accessKey={key}
+      onKey={setKey}
+      now={now}
+      live={live}
+      error={error}
+      actions={
+        <a
+          className={`${control} text-sm font-bold`}
+          href="/demo"
+          target="pulse-demo"
+          title="Opens the view for the projector in its own window"
+        >
+          Demo view
+        </a>
+      }
+    >
       <div className="flex flex-1 flex-col md:flex-row">
         <Controls
           accessKey={key}
@@ -99,11 +62,21 @@ export function Operator() {
             accessKey={key}
             phones={phones}
             prompt={last}
+            clips={lastClips}
             skipped={skipped}
             onSkip={setSkipped}
             onError={fail}
           />
           {prompts.length > 0 && <History prompts={prompts} />}
+          {unprompted > 0 && (
+            <p className={`${card} flex items-center justify-between gap-3 p-4`}>
+              <span className="text-muted">
+                <b className="tabular-nums text-ink">{unprompted}</b> {unprompted === 1 ? 'clip' : 'clips'} filmed
+                without a prompt (Record now)
+              </span>
+              <a className={`${control} text-sm font-bold`} href="/editor">Open editor</a>
+            </p>
+          )}
           <p className={`${card} flex items-center justify-between gap-3 p-4`}>
             <span className="text-muted">Batch plan for 30,000 people</span>
             <a className={`${control} text-sm font-bold`} href="/sim">View</a>
@@ -112,20 +85,6 @@ export function Operator() {
       </div>
     </Shell>
   );
-}
-
-function withDelivery(prompt: PromptDetail, delivery: Delivery): PromptDetail {
-  if (delivery.promptId !== prompt.promptId) return prompt;
-  const deliveries = prompt.deliveries.map((d) => (d.deviceId === delivery.deviceId ? delivery : d));
-  return {
-    ...prompt,
-    deliveries,
-    counts: {
-      ...prompt.counts,
-      sent: deliveries.filter((d) => d.sentAt !== null).length,
-      receivedBeforeShowAt: deliveries.filter((d) => d.receivedAt !== null && d.receivedAt <= prompt.showAt).length,
-    },
-  };
 }
 
 function Controls(props: {
@@ -258,6 +217,11 @@ function LastPrompt({ prompt, now, enrolled }: { prompt: PromptDetail; now: numb
         <Row label="Late or missed">
           <span className={left <= 0 && missed > 0 ? 'text-warn' : ''}>{left > 0 ? 'waiting' : missed}</span>
         </Row>
+        <Row label="Clips">
+          {counts.clips} in · {counts.kept} kept · {counts.rejected} rejected
+          {counts.clips - counts.kept - counts.rejected > 0 && ` · ${counts.clips - counts.kept - counts.rejected} to review`}
+          {counts.late > 0 && <span className="text-warn"> · {counts.late} late</span>}
+        </Row>
       </dl>
     </section>
   );
@@ -285,10 +249,37 @@ function Delay({ accessKey, device, onError }: { accessKey: string; device: Devi
   );
 }
 
+const STATUS_WORD: Record<ClipStatus, string> = {
+  uploaded: 'checking',
+  kept: 'kept',
+  rejected: 'rejected',
+  review: 'review',
+};
+const STATUS_COLOUR: Record<ClipStatus, string> = {
+  uploaded: 'text-muted',
+  kept: 'text-live',
+  rejected: 'text-danger',
+  review: 'text-warn',
+};
+
+/** The phone's clip for the last prompt: its status in words, or why there is none yet. */
+function ClipCell({ clip, opened }: { clip: Clip | undefined; opened: boolean }) {
+  if (clip) {
+    return (
+      <span className={STATUS_COLOUR[clip.status]}>
+        {STATUS_WORD[clip.status]}
+        {clip.late && <span className="ml-1 text-warn">late</span>}
+      </span>
+    );
+  }
+  return <span className="text-muted">{opened ? 'waiting' : '—'}</span>;
+}
+
 function Phones(props: {
   accessKey: string;
   phones: Device[];
   prompt: PromptDetail | undefined;
+  clips: Clip[];
   skipped: Set<string>;
   onSkip: (next: Set<string>) => void;
   onError: (e: Error) => void;
@@ -298,11 +289,7 @@ function Phones(props: {
     if (!next.delete(id)) next.add(id);
     props.onSkip(next);
   };
-  const lead = (at: number | null | undefined) => {
-    if (!props.prompt || at == null) return '—';
-    const s = (props.prompt.showAt - at) / 1000;
-    return s >= 0 ? `${s.toFixed(1)} s before` : `${(-s).toFixed(1)} s after`;
-  };
+  const lead = (at: number | null | undefined) => (props.prompt ? beforeZero(props.prompt.showAt, at) : '—');
 
   return (
     <section className="overflow-x-auto">
@@ -310,7 +297,7 @@ function Phones(props: {
       <table className="w-full whitespace-nowrap text-left text-sm">
         <thead className="text-muted">
           <tr>
-            {['Target', 'Name', 'Platform', 'Connected', 'Clock offset', 'Delay (s)', 'Received', 'Opened', 'Channel'].map((h) => (
+            {['Target', 'Name', 'Platform', 'Connected', 'Clock offset', 'Delay (s)', 'Sent', 'Received', 'Opened', 'Channel', 'Clip'].map((h) => (
               <th key={h} className="py-1 pr-4 font-medium">{h}</th>
             ))}
           </tr>
@@ -338,11 +325,20 @@ function Phones(props: {
                 <td className={`pr-4 ${d.connected ? 'text-live' : 'text-muted'}`}>{d.connected ? 'yes' : 'no'}</td>
                 <td className="pr-4">{d.clockOffsetMs} ms</td>
                 <td className="pr-4"><Delay accessKey={props.accessKey} device={d} onError={props.onError} /></td>
+                <td className="pr-4">{row ? (row.sentAt === null ? 'waiting' : lead(row.sentAt)) : '—'}</td>
                 <td className="pr-4">{lead(row?.receivedAt)}</td>
                 <td className="pr-4">{lead(row?.openedAt)}</td>
                 <td className="pr-4">
                   {row ? row.channel : '—'}
                   {row?.pushResult && row.pushResult !== 'ok' && <span className="ml-2 text-warn">{row.pushResult}</span>}
+                </td>
+                <td className="pr-4">
+                  {row ? (
+                    <ClipCell
+                      clip={props.clips.find((c) => c.deviceId === d.id)}
+                      opened={row.openedAt !== null}
+                    />
+                  ) : '—'}
                 </td>
               </tr>
             );
@@ -357,16 +353,26 @@ function History({ prompts }: { prompts: PromptDetail[] }) {
   return (
     <section className="overflow-x-auto">
       <h2 className={heading}>Prompts fired</h2>
-      <table className="w-full text-left text-sm">
+      <table className="w-full whitespace-nowrap text-left text-sm">
+        <thead className="text-muted">
+          <tr>
+            {['Zero', 'Kind', 'Label', 'Sent', 'In time', 'Clips', 'Kept', 'Rejected', 'Late clips'].map((h) => (
+              <th key={h} className="py-1 pr-4 font-medium">{h}</th>
+            ))}
+          </tr>
+        </thead>
         <tbody className="tabular-nums">
           {prompts.slice(0, 8).map((p) => (
-            <tr key={p.promptId} className="border-b border-line">
+            <tr key={p.promptId} className="border-t border-line">
               <td className="py-2 pr-4">{clock(p.showAt)}</td>
               <td className="pr-4"><Kind kind={p.kind} /></td>
               <td className="pr-4">{p.label}</td>
-              <td className="pr-4 text-muted">
-                {p.counts.receivedBeforeShowAt} of {p.deliveries.length} in time · {p.counts.clips} clips
-              </td>
+              <td className="pr-4">{p.counts.sent}</td>
+              <td className="pr-4">{p.counts.receivedBeforeShowAt} of {p.deliveries.length}</td>
+              <td className="pr-4">{p.counts.clips}</td>
+              <td className="pr-4">{p.counts.kept}</td>
+              <td className="pr-4">{p.counts.rejected}</td>
+              <td className={`pr-4 ${p.counts.late ? 'text-warn' : ''}`}>{p.counts.late}</td>
             </tr>
           ))}
         </tbody>

@@ -279,6 +279,10 @@ Kept, Rejected and Review always show the word, never colour alone.
 
 Same header and cards. Inputs in a left column, two bar charts (batch plan in pink, uploads per minute in blue), coverage numbers as count cards.
 
+### 10.6 `/demo`
+
+Built to be read from the back of a room. The countdown is pink and as tall as a quarter of the screen. Lanes are `surface-2` pills, 64 px tall: the delay is a white hatch, the phone's own countdown is pink, zero is a 2 px white line. Opened is a white dot, a clip a blue dot. Status words at the right: pink while ready, `success` at zero, `gold` when late or missed. The headline turns `gold` when not every phone was on time. The access key field shows only until a key is set.
+
 ## 11. Words and access
 
 - English, as in the store app. Sentence case in the app, uppercase headings on the web.
