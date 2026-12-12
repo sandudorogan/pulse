@@ -50,10 +50,13 @@ export default function ClipViewer() {
   const { top } = useSafeAreaInsets();
 
   return (
-    <View style={s.screen} {...swipe.panHandlers}>
-      <Animated.View testID={`clip-${current}`} style={[s.screen, { transform: [{ translateY: offset }] }]}>
-        {focused && <Playback key={current} uri={timeline[index]?.fileUri} />}
-      </Animated.View>
+    <Animated.View
+      {...swipe.panHandlers}
+      testID={`clip-${current}`}
+      style={[s.screen, { transform: [{ translateY: offset }] }]}
+    >
+      <View style={styles.backdrop} />
+      {focused && <Playback key={current} uri={timeline[index]?.fileUri} />}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close video"
@@ -64,7 +67,7 @@ export default function ClipViewer() {
           <Path d="M6 6l12 12M18 6 6 18" />
         </Svg>
       </Pressable>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -110,6 +113,7 @@ function Playback({ uri }: { uri?: string }) {
 }
 
 const styles = StyleSheet.create({
+  backdrop: { position: 'absolute', top: '100%', width: '100%', height: '100%', backgroundColor: color.bg },
   close: {
     position: 'absolute', left: space.md, width: 44, height: 44, borderRadius: radius.pill,
     backgroundColor: color.surface, alignItems: 'center', justifyContent: 'center',

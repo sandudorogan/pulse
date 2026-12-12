@@ -37,7 +37,15 @@ export default function RootLayout() {
           animation: 'fade',
         }}
       >
-        <Stack.Screen name="clip/[id]" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
+        <Stack.Screen
+          name="clip/[id]"
+          options={{
+            presentation: 'transparentModal',
+            contentStyle: { backgroundColor: 'transparent' },
+            animation: 'slide_from_bottom',
+            gestureEnabled: false,
+          }}
+        />
         <Stack.Screen name="prompt/[id]" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
     </>
