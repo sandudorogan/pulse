@@ -456,6 +456,15 @@ One screen.
 - **Plan:** the output of the shared batch planner, as a bar per moment plus the coverage numbers.
 - **Uploads:** 10 % of each batch films, and each upload waits a random time that averages 3 minutes. A second chart shows uploads per minute, to make the point that they do not arrive in one spike.
 
+### `/demo`
+
+The buffer demo on a projector. It only watches; `/operator` fires, and its **Demo view** button opens this page in its own window.
+
+- **Before Fire:** the enrolled phones, each with its delay and clock offset.
+- **Countdown:** seconds to `showAt` on the server clock, large. One lane per targeted phone, from Fire to past zero: the delay until `sentAt`, then the phone counting down from `receivedAt`, all ending on one zero line.
+- **After zero:** how many phones had the command before zero, then each phone's opened mark and clip.
+- Back to the phones 2 minutes after zero.
+
 ## 11. Build order
 
 The owners follow the Plan tab. Steps 7 and 8 are shared code, so both platforms get them. The master app (step 10) is its own track. It starts at noon, next to the countdown work.
