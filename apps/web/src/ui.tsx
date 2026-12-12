@@ -41,6 +41,7 @@ export const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-GB');
 const PAGES = [
   { path: '/operator', label: 'Master panel' },
   { path: '/editor', label: 'Editor' },
+  { path: '/analytics', label: 'Analytics' },
   { path: '/sim', label: 'Batch plan' },
 ];
 

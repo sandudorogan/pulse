@@ -8,12 +8,15 @@ const Editor = lazy(() => import('./editor/Editor').then((m) => ({ default: m.Ed
 
 const Sim = lazy(() => import('./sim/Sim').then((m) => ({ default: m.Sim })));
 
+const Analytics = lazy(() => import('./Analytics').then((m) => ({ default: m.Analytics })));
+
 const Demo = lazy(() => import('./Demo').then((m) => ({ default: m.Demo })));
 
-// /operator, /editor, /sim and /demo. The server sends this page for all of them.
+// /operator, /editor, /analytics, /sim and /demo. The server sends this page for all of them.
 const page = () => {
   if (location.pathname.startsWith('/editor')) return <Editor />;
   if (location.pathname.startsWith('/demo')) return <Demo />;
+  if (location.pathname.startsWith('/analytics')) return <Analytics />;
   return location.pathname.startsWith('/sim') ? <Sim /> : <Operator />;
 };
 createRoot(document.getElementById('root')!).render(
