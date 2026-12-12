@@ -179,11 +179,14 @@ export default function PromptScreen() {
   }
 
   function onTouchStart(e: GestureResponderEvent) {
-    const { identifier, pageX, pageY } = e.nativeEvent;
-    if (!holding.current) {
+    const touch = e.nativeEvent.changedTouches?.[0] ?? e.nativeEvent;
+    const { identifier, pageX, pageY } = touch;
+    // Count fingers, not order: Android can report the press (which starts filming) before this event.
+    if ((e.nativeEvent.touches?.length ?? 1) <= 1) {
       drag.current = { id: String(identifier), y: pageY, lastY: pageY, zoom };
       return;
     }
+    if (!holding.current) return;
     // A second finger while filming: on the switch button, it flips the camera and filming carries on.
     const box = flipRect.current;
     const slop = 16;
@@ -193,7 +196,9 @@ export default function PromptScreen() {
   function onTouchMove(e: GestureResponderEvent) {
     if (!holding.current) return;
     // Only the finger that started filming zooms.
-    const finger = e.nativeEvent.touches.find((x) => String(x.identifier) === drag.current.id);
+    const touches = e.nativeEvent.touches ?? [];
+    // With one finger down it is the filming finger, whatever id Android gave it.
+    const finger = touches.find((x) => String(x.identifier) === drag.current.id) ?? (touches.length <= 1 ? e.nativeEvent : undefined);
     if (!finger) return;
     drag.current.lastY = finger.pageY;
     const next = drag.current.zoom + (drag.current.y - finger.pageY) / (height * ZOOM_TRAVEL);
