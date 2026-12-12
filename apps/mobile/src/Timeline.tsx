@@ -106,7 +106,7 @@ export default function Timeline({ now, children }: { now: number; children: Rea
             {date && <Text style={[s.dim, styles.date, !start && styles.surface]}>{day.format(item.at)}</Text>}
             <View style={[event && styles.surface, start && styles.start, end && styles.end]}>
               <View style={styles.entry}>
-                {'clip' in item ? <View style={styles.branch} /> : <View style={[styles.dot, styles.node]} />}
+                {!('clip' in item) && <View style={[styles.dot, styles.node]} />}
                 {content}
               </View>
             </View>
@@ -223,7 +223,6 @@ const styles = StyleSheet.create({
   entry: { marginLeft: space.xl, marginRight: space.gap, marginTop: space.gap },
   rail: { position: 'absolute', top: 0, bottom: 0, left: space.md - 1, width: 2, backgroundColor: color.accent },
   node: { position: 'absolute', left: -space.md - 6, top: 6 },
-  branch: { position: 'absolute', top: '50%', left: -space.md, width: space.md, height: 2, backgroundColor: color.accent },
   thumbnail: { width: 144, aspectRatio: 1.3, padding: space.sm, borderRadius: radius.sm },
   caption: {
     backgroundColor: color.scrim, borderRadius: radius.sm, overflow: 'hidden',
