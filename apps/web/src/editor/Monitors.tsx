@@ -197,9 +197,10 @@ export function ClipMonitor({ clip, seek, sync, covered, onSync, onPlayback }: {
           controls
           playsInline
           onPlay={() => report(true)}
-          onPause={() => {
+          onPause={(e) => {
             if (quietPause.current) quietPause.current = false;
-            else report(false);
+            // A clip that runs out also pauses; the feed carries on past it.
+            else if (!e.currentTarget.ended) report(false);
           }}
           onSeeked={(e) => !e.currentTarget.paused && report(true)}
           onTimeUpdate={(e) => !e.currentTarget.paused && report(true)}
