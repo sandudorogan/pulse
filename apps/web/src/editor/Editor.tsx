@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { panelSocket, request } from '../api';
 import { clock, control, heading, Shell, useAccessKey, useServerNow } from '../ui';
 import { AddStageVideo, addSampleStageVideo } from './AddStageVideo';
-import { ClipGrid } from './ClipGrid';
+import { ClipGrid, type Moment } from './ClipGrid';
 import { ClipMonitor, MasterMonitor, SyncToggle, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
 import { clipStage, feedPosition, footageStretch, hourMinute, nightOf, scaled, windowOf, within, type Range } from './time';
@@ -22,6 +22,7 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 }
 
 const PICKS_KEY = 'pulse-selected-clips';
+const DISCARDS_KEY = 'pulse-discarded-clips';
 const BIN_KEY = 'pulse-bin';
 const SOUND_KEY = 'pulse-sound';
 /** /editor?trigger=<id> opens on that trigger's clips; the master panel links here. */
@@ -38,6 +39,10 @@ function linkPrompt(id: string) {
 
 /** Which monitor plays its sound. The stage camera's sound is the better one, so it is the default. */
 type Sound = 'master' | 'clip';
+
+type Bin = 'selected' | 'library' | 'discarded';
+const BINS: Bin[] = ['selected', 'library', 'discarded'];
+const saved = (name: string) => new Set(JSON.parse(localStorage.getItem(name) ?? '[]') as string[]);
 
 export function Editor() {
   const key = useAccessKey();
@@ -78,9 +83,14 @@ export function Editor() {
     setSound(next);
     localStorage.setItem(SOUND_KEY, next);
   };
-  // The clips you work with, picked from the library. Kept in this browser.
-  const [picks, setPicks] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(PICKS_KEY) ?? '[]') as string[]));
-  const [bin, setBin] = useState<'selected' | 'library'>(() => (localStorage.getItem(BIN_KEY) === 'library' || !picks.size || linkedPrompt() ? 'library' : 'selected'));
+  // The clips you work with, picked from the library, and the ones you put aside. Kept in this browser.
+  const [picks, setPicks] = useState<Set<string>>(() => saved(PICKS_KEY));
+  const [discards, setDiscards] = useState<Set<string>>(() => saved(DISCARDS_KEY));
+  const [bin, setBin] = useState<Bin>(() => {
+    const last = localStorage.getItem(BIN_KEY) as Bin | null;
+    if (linkedPrompt() || !last || !BINS.includes(last)) return 'library';
+    return last === 'selected' && !picks.size ? 'library' : last;
+  });
 
   const fail = useCallback((e: Error) => setError(e.message), []);
 
@@ -196,19 +206,24 @@ export function Editor() {
     if (sort === 'duration') return b.durationMs - a.durationMs;
     return a.recordedAt - b.recordedAt;
   };
-  // Selected: every picked clip of the night, wherever the timeline is.
+  // Selected and Discarded: every such clip of the night, wherever the timeline is.
   const chosen = scoped.filter((c) => picks.has(c.id) && matches(c)).sort(order);
-  const library = scoped
-    .filter(
-      (c) =>
-        (!span || (c.recordedAt + c.durationMs >= span.from && c.recordedAt <= span.to)) &&
-        (!status || c.status === status) &&
-        (!timing || c.late === (timing === 'late')) &&
-        (!words || `${author(c)} ${c.description ?? ''} ${c.tags.join(' ')}`.toLowerCase().includes(words)),
-    )
+  const thrown = scoped.filter((c) => discards.has(c.id) && matches(c)).sort(order);
+  // The library leaves out what was discarded.
+  const kept = scoped.filter((c) => !discards.has(c.id));
+  const library = kept
+    .filter((c) => (!span || (c.recordedAt + c.durationMs >= span.from && c.recordedAt <= span.to)) && matches(c))
     .sort(order);
-  const shown = bin === 'selected' ? chosen : library;
+  const shown = bin === 'selected' ? chosen : bin === 'discarded' ? thrown : library;
   const pickedCount = scoped.filter((c) => picks.has(c.id)).length;
+  const discardedCount = scoped.filter((c) => discards.has(c.id)).length;
+  // In the library, clips filmed for the same trigger are shown together: a key moment brings in hundreds at once.
+  const promptOf = new Map(nightPrompts.map((p) => [p.promptId, p]));
+  const moment = (c: Clip): Moment => {
+    const p = promptOf.get(c.promptId);
+    if (!p) return { key: '', label: 'Filmed with Record now' };
+    return { key: p.promptId, label: `${clock(p.showAt)} · ${p.kind === 'key' ? 'Key moment' : 'Random moment'}` };
+  };
   // Only what is on screen can be kept or rejected.
   const picked = shown.filter((c) => checked.has(c.id));
   const focusedClip = clips.find((c) => c.id === focused) ?? null;
@@ -219,16 +234,39 @@ export function Editor() {
     localStorage.setItem('pulse-bin-open', binOpen ? '0' : '1');
   }
 
-  function setPicked(ids: string[], on: boolean) {
-    setPicks((set) => {
+  /** Selected and Discarded never share a clip: putting it in one takes it out of the other. */
+  function move(ids: string[], into: 'picks' | 'discards', on: boolean) {
+    const edit = (set: Set<string>, add: boolean, name: string) => {
       const next = new Set(set);
-      for (const id of ids) on ? next.add(id) : next.delete(id);
-      localStorage.setItem(PICKS_KEY, JSON.stringify([...next]));
+      for (const id of ids) add ? next.add(id) : next.delete(id);
+      localStorage.setItem(name, JSON.stringify([...next]));
       return next;
-    });
+    };
+    if (into === 'picks') {
+      setPicks((set) => edit(set, on, PICKS_KEY));
+      if (on) setDiscards((set) => edit(set, false, DISCARDS_KEY));
+    } else {
+      setDiscards((set) => edit(set, on, DISCARDS_KEY));
+      if (on) setPicks((set) => edit(set, false, PICKS_KEY));
+    }
+    if (on) setChecked((set) => (ids.some((id) => set.has(id)) ? new Set([...set].filter((id) => !ids.includes(id))) : set));
   }
+  const setPicked = (ids: string[], on: boolean) => move(ids, 'picks', on);
+  const setDiscarded = (ids: string[], on: boolean) => move(ids, 'discards', on);
   const togglePick = (id: string) => setPicked([id], !picks.has(id));
-  function showBin(which: 'selected' | 'library') {
+  /** Discard a clip, or restore it. When it leaves the grid, the next one opens. */
+  function toggleDiscard(id: string) {
+    const on = !discards.has(id);
+    const leaves = on ? bin !== 'discarded' : bin === 'discarded';
+    if (leaves && id === focused) {
+      const at = shown.findIndex((c) => c.id === id);
+      const next = shown[at + 1] ?? shown[at - 1];
+      if (next) focusClip(next);
+      else setFocused(null);
+    }
+    setDiscarded([id], on);
+  }
+  function showBin(which: Bin) {
     setBin(which);
     localStorage.setItem(BIN_KEY, which);
     setChecked(new Set());
@@ -316,8 +354,8 @@ export function Editor() {
   }
 
   // Read by the key handler, which is set up once.
-  const keys = useRef({ step, flag, setSync, setZoom, view, full, setHelp, setSelection, togglePick, focused });
-  keys.current = { step, flag, setSync, setZoom, view, full, setHelp, setSelection, togglePick, focused };
+  const keys = useRef({ step, flag, setSync, setZoom, view, full, setHelp, setSelection, togglePick, toggleDiscard, focused });
+  keys.current = { step, flag, setSync, setZoom, view, full, setHelp, setSelection, togglePick, toggleDiscard, focused };
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       const typing = e.target instanceof Element && e.target.closest('input, select, textarea');
@@ -333,6 +371,7 @@ export function Editor() {
         x: () => void k.flag('rejected'),
         s: () => k.setSync((on) => !on),
         a: () => k.focused && k.togglePick(k.focused),
+        d: () => k.focused && k.toggleDiscard(k.focused),
         '=': () => zoom(0.5),
         '+': () => zoom(0.5),
         '-': () => zoom(2),
@@ -354,6 +393,12 @@ export function Editor() {
     setChecked((set) => {
       const next = new Set(set);
       if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const checkMany = (ids: string[], on: boolean) =>
+    setChecked((set) => {
+      const next = new Set(set);
+      for (const id of ids) on ? next.add(id) : next.delete(id);
       return next;
     });
 
@@ -475,16 +520,16 @@ export function Editor() {
                 <span className={`inline-block transition-transform ${binOpen ? 'rotate-90' : ''}`}>▸</span>
               </button>
               <div role="tablist" aria-label="Clips" className="flex gap-1 rounded-full border border-line p-1 text-sm font-bold">
-                {(['selected', 'library'] as const).map((which) => (
+                {BINS.map((which) => (
                   <button
                     key={which}
                     type="button"
                     role="tab"
                     aria-selected={bin === which}
                     onClick={() => showBin(which)}
-                    className={`rounded-full px-4 py-1.5 ${bin === which ? 'bg-accent text-base' : 'text-muted hover:text-ink'}`}
+                    className={`rounded-full px-4 py-1.5 ${bin === which ? (which === 'discarded' ? 'bg-danger text-base' : 'bg-accent text-base') : 'text-muted hover:text-ink'}`}
                   >
-                    {which === 'selected' ? `Selected · ${pickedCount}` : `Library · ${scoped.length}`}
+                    {which === 'selected' ? `Selected · ${pickedCount}` : which === 'library' ? `Library · ${kept.length}` : `Discarded · ${discardedCount}`}
                   </button>
                 ))}
               </div>
@@ -492,9 +537,11 @@ export function Editor() {
             </div>
             {bin === 'selected' ? (
               <p className="text-sm text-muted">The clips you work with. Add more from the Library with + or A.</p>
+            ) : bin === 'discarded' ? (
+              <p className="text-sm text-muted">Clips you put aside. They stay out of the Library; ↺ or D brings one back.</p>
             ) : (
             <p className="text-sm text-muted">
-              <span className="text-ink">{title}</span> · {shown.length} of {scoped.length} clips
+              <span className="text-ink">{title}</span> · {shown.length} of {kept.length} clips
               {zoomed && !selection && (
                 <button type="button" className="ml-3 text-accent" onClick={() => setZoom(null)}>
                   Whole night
@@ -544,10 +591,19 @@ export function Editor() {
               focused={focused}
               checked={checked}
               picks={picks}
+              discards={discards}
               author={author}
-              empty={bin === 'selected' ? 'Nothing selected yet. In the Library, press + on a clip, or open it and press A.' : undefined}
+              moment={bin === 'library' ? moment : undefined}
+              empty={
+                bin === 'selected' ? 'Nothing selected yet. In the Library, press + on a clip, or open it and press A.'
+                : bin === 'discarded' ? 'Nothing discarded. In the Library, press ✕ on a clip, or open it and press D.'
+                : undefined
+              }
               onCheck={check}
+              onCheckMany={checkMany}
               onPick={togglePick}
+              onDiscard={toggleDiscard}
+              onDiscardMany={(ids) => setDiscarded(ids, true)}
               onFocus={focusClip}
             />
             {picked.length > 0 && (
@@ -556,12 +612,26 @@ export function Editor() {
                   type="button"
                   className="h-11 rounded-full border border-line bg-panel px-3 sm:px-4 text-sm"
                   onClick={() => {
-                    setPicked(picked.map((c) => c.id), bin === 'library');
+                    const ids = picked.map((c) => c.id);
+                    if (bin === 'discarded') setDiscarded(ids, false);
+                    else setPicked(ids, bin === 'library');
                     setChecked(new Set());
                   }}
                 >
-                  {bin === 'library' ? 'Add to Selected' : 'Remove from Selected'}
+                  {bin === 'library' ? 'Add to Selected' : bin === 'selected' ? 'Remove from Selected' : 'Restore'}
                 </button>
+                {bin !== 'discarded' && (
+                  <button
+                    type="button"
+                    className="h-11 rounded-full border border-line bg-panel px-3 sm:px-4 text-sm"
+                    onClick={() => {
+                      setDiscarded(picked.map((c) => c.id), true);
+                      setChecked(new Set());
+                    }}
+                  >
+                    Discard
+                  </button>
+                )}
                 <button
                   type="button"
                   className="h-11 rounded-full bg-live px-3 sm:px-6 text-sm font-bold text-base"
@@ -628,6 +698,7 @@ const SHORTCUTS: [string, string][] = [
   ['P', 'Keep, then next clip'],
   ['X', 'Reject, then next clip'],
   ['A', 'Add the open clip to Selected, or take it out'],
+  ['D', 'Discard the open clip, or restore it'],
   ['S', 'Sync on or off'],
   ['+  −', 'Zoom the timeline in or out'],
   ['\\', 'Whole night'],
@@ -653,7 +724,9 @@ const GUIDE: { title: string; points: string[] }[] = [
       'Timeline: click to jump, drag to select a stretch. The grid then shows only that stretch.',
       'Zoom in to see each clip as a block: blue to review, green kept, red rejected. Click one to open it.',
       'Status, Timing, Sort and Search filter the grid. Hover a card to skim through it.',
-      'Library holds every clip; Selected only the ones you picked with + (or A). Click any card to preview it.',
+      'Library holds every clip not discarded, grouped by the trigger it was filmed for. A moment shows 8 clips; Show more opens the rest.',
+      'Selected holds the ones you picked with + (or A); Discarded the ones you put aside with ✕ (or D). Click any card to preview it.',
+      'At a key moment, pick the best angles with +, then Discard the other … clears the rest of that moment in one go.',
     ],
   },
   {
