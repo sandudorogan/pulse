@@ -76,7 +76,18 @@ export function MasterMonitor(props: {
     const previous = before.at(-1);
     const reordered = before.some((s, i) => props.segments[i]?.id !== s.id);
     const resumed = previous && last.startedAt - (previous.startedAt + previous.durationMs) > SEGMENT_SECONDS * 1000;
-    if (previous && !reordered && !(live.current && resumed)) return;
+    if (previous && !reordered && !(live.current && resumed)) {
+      // A long stage upload can put the next scheduled HLS refresh minutes away.
+      const hls = player.current;
+      const level = hls?.loadLevelObj;
+      if (previous.id !== last.id && hls && level) {
+        hls.trigger(Hls.Events.LEVEL_LOADING, {
+          url: level.uri, level: hls.loadLevel, levelInfo: level,
+          id: 0, pathwayId: level.attrs['PATHWAY-ID'], deliveryDirectives: null,
+        });
+      }
+      return;
+    }
 
     // HLS normally starts several segments back, which can be before a camera outage.
     const time = live.current ? last.startedAt : momentAt(before, video.current?.currentTime ?? 0);
