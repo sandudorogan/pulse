@@ -17,7 +17,7 @@ Edit only your own folders. Root files (`package.json`, `.gitignore`, `.env.exam
 1. **`packages/shared` is the contract.** Only C changes it, in a small PR that says "contract" in the title. Need a field or a route? Open an issue labelled `C`; do not add it yourself.
 2. **`apps/mobile/app.json` and `apps/mobile/package.json` belong to A.** B changes them only in a PR that touches nothing else, so it merges fast.
 3. **No secrets in the repo.** `.env`, `google-services.json`, service-account files and tokens stay on the machine that needs them.
-4. **The tech spec wins.** If you must depart from it, say so in the PR description, and fix `docs/tech-spec.md` in the same PR.
+4. **The tech spec wins** on behaviour, and [design-spec.md](design-spec.md) wins on looks. If you must depart from either, say so in the PR description, and fix that file in the same PR.
 5. **Gate at 18:00.** Until one button makes three phones hit zero together, build only what the countdown needs (tech spec 11, steps 1 to 6).
 
 ## Branches and PRs

@@ -8,7 +8,8 @@
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "app.festivalpulse.demo"
+      "bundleIdentifier": "app.festivalpulse.demo",
+      "deploymentTarget": "16.4"
     },
     "android": {
       "adaptiveIcon": {
@@ -23,6 +24,21 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "scheme": "pulse"
+    "scheme": "pulse",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enablePushNotifications": false
+        }
+      ]
+    ]
   }
 }
