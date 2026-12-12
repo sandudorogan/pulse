@@ -18,6 +18,27 @@ export function nightOf(ms: number): string {
 export const hourMinute = (ms: number) =>
   new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
+/** Tick label: seconds only when the marks are closer than a minute. */
+export const tickLabel = (ms: number, step: number) =>
+  step < 60_000 ? new Date(ms).toLocaleTimeString('en-GB') : hourMinute(ms);
+
+/** Shortest window the timeline zooms to. */
+export const MIN_ZOOM_MS = 20_000;
+
+/** The range scaled around `at` (its middle by default), never shorter than MIN_ZOOM_MS. */
+export function scaled({ from, to }: Range, factor: number, at = (from + to) / 2): Range {
+  const span = Math.max(MIN_ZOOM_MS, (to - from) * factor);
+  const share = (at - from) / (to - from);
+  return { from: at - span * share, to: at + span * (1 - share) };
+}
+
+/** A zoom request kept inside the night: null means the whole night. */
+export function within(range: Range, full: Range): Range | null {
+  if (range.to - range.from >= full.to - full.from) return null;
+  const shift = Math.max(0, full.from - range.from) - Math.max(0, range.to - full.to);
+  return { from: range.from + shift, to: range.to + shift };
+}
+
 /** Everything given, with a little room on each side. Null when there is nothing. */
 export function windowOf(ranges: Range[]): Range | null {
   if (!ranges.length) return null;
@@ -27,14 +48,14 @@ export function windowOf(ranges: Range[]): Range | null {
   return { from: from - pad, to: to + pad };
 }
 
-/** Round clock marks, at most ten across the window. */
-export function ticks({ from, to }: Range): number[] {
+/** Round clock marks, at most ten across the window, and their spacing. */
+export function ticks({ from, to }: Range): { marks: number[]; step: number } {
   const step =
-    [1, 2, 5, 10, 15, 30, 60, 120, 180].map((m) => m * 60_000).find((s) => (to - from) / s <= 10) ??
+    [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800].map((s) => s * 1000).find((s) => (to - from) / s <= 10) ??
     360 * 60_000;
   const marks: number[] = [];
   for (let t = Math.ceil(from / step) * step; t <= to; t += step) marks.push(t);
-  return marks;
+  return { marks, step };
 }
 
 export function countBins(times: number[], { from, to }: Range, bins: number): number[] {

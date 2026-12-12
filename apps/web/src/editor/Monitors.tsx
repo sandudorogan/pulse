@@ -27,7 +27,8 @@ function Screen({ title, badge, note, children }: { title: string; badge?: React
         {title}
         {badge}
       </figcaption>
-      <div className="grid aspect-video place-items-center bg-black">{children}</div>
+      {/* Fixed 16:9 frame: a vertical phone clip fits inside it instead of setting the height. */}
+      <div className="relative grid aspect-video place-items-center overflow-hidden bg-black">{children}</div>
       {note && <p className="px-3 py-2 text-sm text-muted">{note}</p>}
     </figure>
   );
@@ -86,8 +87,10 @@ export function MasterMonitor(props: {
   const receiving = last !== undefined && props.now - (last.startedAt + last.durationMs) < 30_000;
 
   function goLive() {
-    const at = player.current?.liveSyncPosition;
-    if (video.current && at != null) video.current.currentTime = at;
+    const feed = video.current;
+    // Live: the player's safe distance behind the newest segment. Otherwise the last few seconds.
+    const at = receiving ? player.current?.liveSyncPosition : feed && Number.isFinite(feed.duration) ? feed.duration - 3 : null;
+    if (feed && at != null) feed.currentTime = Math.max(0, at);
     void video.current?.play().catch(() => {});
   }
 
@@ -105,7 +108,8 @@ export function MasterMonitor(props: {
       {ready ? (
         <video
           ref={video}
-          className="h-full w-full"
+          id="master-player"
+          className="absolute inset-0 size-full object-contain"
           controls
           muted
           autoPlay
@@ -176,6 +180,11 @@ export function ClipMonitor({ clip, seek, sync, covered, onSync, onPlayback }: {
       badge={
         <span className="flex items-center gap-3">
           {clip && <span className="normal-case tracking-normal">{clock(clip.recordedAt)}{clip.late ? ' · late' : ''}</span>}
+          {clip && (
+            <a href={clip.fileUrl} download={`pulse-${clip.id}.mp4`} className="normal-case tracking-normal text-ink hover:text-accent">
+              Download
+            </a>
+          )}
           <button
             type="button"
             aria-pressed={sync}
@@ -192,7 +201,8 @@ export function ClipMonitor({ clip, seek, sync, covered, onSync, onPlayback }: {
         <video
           key={clip.id}
           ref={video}
-          className="h-full w-full"
+          id="clip-player"
+          className="absolute inset-0 size-full object-contain"
           src={clip.fileUrl}
           controls
           playsInline
