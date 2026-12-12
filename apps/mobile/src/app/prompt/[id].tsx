@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { requireNativeModule } from 'expo';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, type CameraType, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
-import { Image } from 'expo-image';
 import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -15,10 +14,9 @@ import { randomId, serverNow } from '@pulse/app-kit';
 import { getState, markFilmed, useStore } from '../../state';
 import { ack, api, RECORD_NOW, setOpenPrompt } from '../../session';
 import { endSystemCountdown } from '../../countdown';
-import { addClip, useClips } from '../../uploads';
-import { useThumbnail } from '../../thumbnail';
+import { addClip } from '../../uploads';
 import { Icon } from '../../icons';
-import { Button, RoundButton, UploadBadges, s } from '../../ui';
+import { Button, RoundButton, s } from '../../ui';
 import { theme } from '../../theme';
 
 /** The visible countdown always runs 10 to 0; before that the screen says "Get ready". Same value as COUNTDOWN_SECONDS in the Android module. */
@@ -50,7 +48,6 @@ export default function PromptScreen() {
   const [cameraReady, setCameraReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recStart, setRecStart] = useState(0);
-  const [clipId, setClipId] = useState<string>();
   const [saved, setSaved] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(true);
   const [camPerm, requestCam] = useCameraPermissions();
@@ -107,18 +104,18 @@ export default function PromptScreen() {
 
   // Clock tick: fast while recording for the ring, otherwise 10 per second.
   useEffect(() => {
-    if (clipId) return;
+    if (saved) return;
     const t = setInterval(() => setLocalNow(Date.now()), recording ? 33 : 100);
     return () => clearInterval(t);
-  }, [recording, clipId]);
+  }, [recording, saved]);
 
   useEffect(() => {
-    if (!clipId) return;
-    const timer = setTimeout(() => setSaved(true), 600);
+    if (!saved) return;
+    const timer = setTimeout(() => router.dismissTo('/clips'), 600);
     return () => clearTimeout(timer);
-  }, [clipId]);
+  }, [saved]);
 
-  const phase: Phase = clipId ? 'done'
+  const phase: Phase = saved ? 'done'
     : alreadyFilmed ? 'loading'
     : recording ? 'recording'
     : free ? 'ready'
@@ -168,9 +165,8 @@ export default function PromptScreen() {
         setTimeout(() => setToast(null), 1500);
         return;
       }
-      const recordedId = randomId();
       addClip({
-        id: recordedId,
+        id: randomId(),
         promptId: prompt?.promptId ?? '',
         label: prompt?.label ?? '',
         tempUri: res.uri,
@@ -178,7 +174,7 @@ export default function PromptScreen() {
         durationMs,
         late: !!prompt && recordedAt - prompt.showAt > LATE_AFTER_SECONDS * 1000,
       });
-      setClipId(recordedId);
+      setSaved(true);
       if (prompt) {
         markFilmed(prompt.promptId);
         endSystemCountdown(prompt.promptId);
@@ -235,7 +231,6 @@ export default function PromptScreen() {
   const holdable = phase === 'countdown' || phase === 'ready' || phase === 'recording';
   const elapsed = recording ? Math.min(RECORD_MAX_SECONDS * 1000, localNow - recStart) : 0;
 
-  if (saved && clipId) return <Saved clipId={clipId} />;
   if (phase === 'expired') {
     return (
       <SafeAreaView style={[s.screen, st.center]}>
@@ -275,7 +270,7 @@ export default function PromptScreen() {
 
       <SafeAreaView style={{ flex: 1 }}>
         <View style={st.top}>
-          {!recording && !clipId && (
+          {!recording && !saved && (
             <RoundButton icon="x" label="Close" style={{ position: 'absolute', left: space.md }}
               onPress={() => router.canGoBack() ? router.back() : router.replace('/')} />
           )}
@@ -355,26 +350,6 @@ export default function PromptScreen() {
   );
 }
 
-function Saved({ clipId }: { clipId: string }) {
-  const clip = useClips().find((item) => item.id === clipId);
-  const frame = useThumbnail(clip?.fileUri, clip?.durationMs ?? 0);
-
-  return (
-    <SafeAreaView style={s.screen}>
-      <ScrollView contentContainerStyle={st.saved}>
-        <View style={[st.inner, { width: 72, height: 72 }]}>
-          <Icon name="check" size={38} stroke={3} color={color.accentText} />
-        </View>
-        <Text style={s.title}>You're in the raffle</Text>
-        <Image source={frame} style={st.thumbnail} />
-        <UploadBadges state={clip?.state ?? 'waiting'} late={clip?.late} />
-        <Button title="My clips" arrow onPress={() => router.replace('/clips')} style={{ alignSelf: 'stretch', marginTop: 20 }} />
-        <Button title="Back to home" kind="ghost" onPress={() => router.replace('/')} style={{ alignSelf: 'stretch' }} />
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
 function CountdownNumber({ secs, reduceMotion }: { secs: number; reduceMotion: boolean }) {
   const [scale] = useState(() => new Animated.Value(1));
   useEffect(() => {
@@ -430,8 +405,6 @@ function HoldTarget({ phase, progress, reduceMotion }: { phase: Phase; progress:
 }
 
 const st = StyleSheet.create({
-  saved: { alignItems: 'center', gap: 14, padding: space.md, paddingTop: 36 },
-  thumbnail: { width: 190, aspectRatio: 9 / 16, borderRadius: radius.md, backgroundColor: color.surface },
   top: { alignItems: 'center', justifyContent: 'center', marginTop: space.md, minHeight: 32, paddingHorizontal: 56 },
   stage: { paddingVertical: 5, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: color.accent },
   pill: { backgroundColor: 'rgba(0,0,0,0.67)', borderRadius: radius.pill, paddingVertical: 8, paddingHorizontal: 16 },

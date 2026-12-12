@@ -67,7 +67,7 @@ export default function ClipViewer() {
         accessibilityRole="button"
         accessibilityLabel="Close video"
         onPress={close}
-        style={({ pressed }) => [styles.close, { top: top + space.md }, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.corner, { left: space.md, top: top + space.md }, pressed && styles.pressed]}
       >
         <Svg width={24} height={24} viewBox="0 0 24 24" stroke={color.text} strokeWidth={2} strokeLinecap="round">
           <Path d="M6 6l12 12M18 6 6 18" />
@@ -82,6 +82,8 @@ function Playback({ uri, offset }: { uri?: string; offset: Animated.Value }) {
   const { status } = useEvent(player, 'statusChange', { status: player.status });
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
 
+  const { top } = useSafeAreaInsets();
+
   if (!uri || status === 'error') {
     return (
       <View style={styles.error}>
@@ -89,6 +91,16 @@ function Playback({ uri, offset }: { uri?: string; offset: Animated.Value }) {
       </View>
     );
   }
+
+  const share = async () => {
+    try {
+      if (Platform.OS === 'ios') return await Share.share({ url: uri });
+      const { shareAsync } = await import('expo-sharing');
+      await shareAsync(uri, { mimeType: 'video/mp4' });
+    } catch {
+      Alert.alert('Can’t share this clip', 'Try again from the timeline.');
+    }
+  };
 
   const toggle = () => {
     if (player.playing) return player.pause();
@@ -107,8 +119,19 @@ function Playback({ uri, offset }: { uri?: string; offset: Animated.Value }) {
         style={StyleSheet.absoluteFill}
         onPress={toggle}
       />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Share video"
+        onPress={share}
+        style={({ pressed }) => [styles.corner, { right: space.md, top: top + space.md }, pressed && styles.pressed]}
+      >
+        <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={color.text}
+          strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          <Path d="M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
+        </Svg>
+      </Pressable>
       {!isPlaying && status === 'readyToPlay' && (
-        <Controls player={player} uri={uri} onPlay={toggle} />
+        <Controls player={player} onPlay={toggle} />
       )}
     </>
   );
@@ -118,19 +141,9 @@ function seek(player: VideoPlayer, time: number) {
   player.currentTime = time;
 }
 
-function Controls({ player, uri, onPlay }: { player: VideoPlayer; uri: string; onPlay: () => void }) {
+function Controls({ player, onPlay }: { player: VideoPlayer; onPlay: () => void }) {
   const { bottom } = useSafeAreaInsets();
   const [time, setTime] = useState(() => player.currentTime);
-
-  const share = async () => {
-    try {
-      if (Platform.OS === 'ios') return await Share.share({ url: uri });
-      const { shareAsync } = await import('expo-sharing');
-      await shareAsync(uri, { mimeType: 'video/mp4' });
-    } catch {
-      Alert.alert('Can’t share this clip', 'Try again from the timeline.');
-    }
-  };
 
   return (
     <View style={[styles.controls, { bottom: bottom + space.md }]}>
@@ -155,24 +168,13 @@ function Controls({ player, uri, onPlay }: { player: VideoPlayer; uri: string; o
           seek(player, value);
         }}
       />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Share video"
-        onPress={share}
-        style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-      >
-        <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={color.text}
-          strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-          <Path d="M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
-        </Svg>
-      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  close: {
-    position: 'absolute', left: space.md, width: 44, height: 44, borderRadius: radius.pill,
+  corner: {
+    position: 'absolute', width: 44, height: 44, borderRadius: radius.pill,
     backgroundColor: color.surface, alignItems: 'center', justifyContent: 'center',
   },
   controls: {

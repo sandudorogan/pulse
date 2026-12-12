@@ -4,9 +4,10 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { serverNow } from '@pulse/app-kit';
 import Timeline from '../Timeline';
+import { openPrompt, RECORD_NOW } from '../session';
 import { useStore } from '../state';
 import { theme } from '../theme';
-import { RoundButton, s } from '../ui';
+import { Button, RoundButton, s } from '../ui';
 
 export default function MyClips() {
   const { top } = useSafeAreaInsets();
@@ -22,9 +23,10 @@ export default function MyClips() {
 
   return (
     <View style={[s.screen, { paddingTop: top + theme.space.sm }]}>
-      <View style={{ paddingHorizontal: theme.space.md }}>
+      <View style={[s.row, { justifyContent: 'space-between', paddingHorizontal: theme.space.md }]}>
         <RoundButton icon="chevron" label="Back" style={{ backgroundColor: theme.color.surface }}
           onPress={() => router.canGoBack() ? router.back() : router.replace('/')} />
+        <Button title="New video" onPress={() => openPrompt(RECORD_NOW)} />
       </View>
       <Timeline now={now}>
         <Text style={[s.hero, { marginTop: theme.space.md }]}>My clips</Text>
