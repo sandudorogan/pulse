@@ -113,10 +113,13 @@ export function handlePrompt(prompt: PromptMessage, via: 'ws' | 'active'): void 
   setState({ lastPrompt: prompt });
   if (isNew) {
     void ack(prompt.promptId, 'received');
-    // On iPhone this starts the Live Activity. Android shows the in-app screen;
-    // its notification comes from the push only.
+    const open = AppState.currentState === 'active';
+    // iPhone: the Live Activity. Android in the background: the notification and its buzzes, at once.
+    // The push brings the same prompt, but it can arrive late or not at all; a buzz with nothing
+    // on screen was all the user got then. Whichever comes second updates the same notification.
     if (via === 'ws' && Platform.OS === 'ios') startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs));
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    else if (via === 'ws' && !open) startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs), true);
+    if (open) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
   }
   openPrompt(prompt.promptId);
 }

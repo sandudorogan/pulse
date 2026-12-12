@@ -19,10 +19,13 @@ export function registerLiveActivity(impl: LiveActivityImpl): void {
   liveActivity = impl;
 }
 
-/** Native countdown for a prompt the app learned about. Never throws. */
-export function startSystemCountdown(p: PromptForDevice): void {
+/**
+ * Native countdown for a prompt the app learned about. Never throws.
+ * Android buzzes only when asked: with the app open, the Prompt screen gives its own haptics.
+ */
+export function startSystemCountdown(p: PromptForDevice, vibrate = false): void {
   try {
-    if (Platform.OS === 'android') PulseCountdown?.showCountdown({ ...p, vibrate: false }); // the app is open: the Prompt screen buzzes
+    if (Platform.OS === 'android') PulseCountdown?.showCountdown({ ...p, vibrate });
     else liveActivity?.start(p);
   } catch (e) {
     console.warn('startSystemCountdown failed', e);
