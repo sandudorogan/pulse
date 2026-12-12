@@ -10,6 +10,8 @@ Built in one day at the HACKSTAGE hackathon, Bucharest, 12 December 2026.
 
 [Watch the demo (MP4, 62 s)](docs/demo/Pulse-demo.mp4). The soundtrack is generic; the footage is real.
 
+[Pitch deck (PowerPoint, 12 slides)](docs/demo/Pulse-deck.pptx): the problem, how it works, the live test, analytics, scale and infrastructure, and the backlog.
+
 ## How it works
 
 1. **The operator fires a moment.** From the web operator panel, by hand or from the setlist, the backend schedules a notification a few seconds ahead.
