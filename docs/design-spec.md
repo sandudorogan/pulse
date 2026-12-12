@@ -197,11 +197,12 @@ Long press on the swirl. Plain fields and switches from section 6. No extra styl
 
 ## 8. Notifications
 
-**Android.** The system draws this one, and a promotable Live Update allows no custom layout. We set only:
+**Android.** A custom card inside the system frame, so the countdown matches the Live Activity. A custom layout cannot be promoted to a Live Update; the look won over the promotion.
 
-- Small icon: white swirl. Accent colour: `#FF93D9`. Not colorized.
-- Title "Festival Pulse · {stage}", text "Phone up. Filming in…", the system chronometer counting down.
-- At zero: title "Film now", text "Tap and hold to record".
+- Small icon: white swirl. The card is colorized black.
+- Card: "PULSE" and a stage pill on top; below it a large pink (`#FF93D9`) line; under that, a muted line.
+- Until 10 s before zero: "Get ready" / "Phone up soon." Last 10 s: the system chronometer counting down / "Phone up. Filming in…". At zero: "Film now" / "Tap and hold to record".
+- The standard title and text are still set for screen readers.
 - Vibration: two short, one long.
 
 **iPhone Live Activity.** Black background, standard system font.

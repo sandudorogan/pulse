@@ -9,6 +9,9 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -111,8 +114,41 @@ object CountdownNotifier {
         .setAutoCancel(true)
         .setShowWhen(false)
     }
+    // NIBIRU look (design spec 8, mockups): a black card with PULSE and the stage pill, a large pink
+    // timer and a muted line. The standard title and text above stay for screen readers and fallbacks.
+    val card = card(ctx, stage, phase, showAt - now)
+    b.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+      .setCustomContentView(card)
+      .setCustomBigContentView(card)
+      .setCustomHeadsUpContentView(card)
+      .setColorized(true)
+      .setColor(0xFF000000.toInt())
     if (expiresAt > now) b.setTimeoutAfter(expiresAt - now)
     return b.build()
+  }
+
+  private fun card(ctx: Context, stage: String, phase: Phase, msToZero: Long): RemoteViews {
+    val v = RemoteViews(ctx.packageName, R.layout.pulse_countdown)
+    v.setTextViewText(R.id.pulse_stage, stage)
+    val counting = phase == Phase.COUNTING
+    v.setViewVisibility(R.id.pulse_timer, if (counting) View.VISIBLE else View.GONE)
+    v.setViewVisibility(R.id.pulse_big, if (counting) View.GONE else View.VISIBLE)
+    when (phase) {
+      Phase.WAITING -> {
+        v.setTextViewText(R.id.pulse_big, "Get ready")
+        v.setTextViewText(R.id.pulse_text, "Phone up soon.")
+      }
+      Phase.COUNTING -> {
+        v.setChronometer(R.id.pulse_timer, SystemClock.elapsedRealtime() + msToZero, null, true)
+        v.setChronometerCountDown(R.id.pulse_timer, true)
+        v.setTextViewText(R.id.pulse_text, "Phone up. Filming in…")
+      }
+      Phase.FILM_NOW -> {
+        v.setTextViewText(R.id.pulse_big, "Film now")
+        v.setTextViewText(R.id.pulse_text, "Tap and hold to record")
+      }
+    }
+    return v
   }
 
   // One prompt at a time, so one id and no tag: the service notification uses the same id.
