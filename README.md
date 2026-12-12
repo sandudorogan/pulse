@@ -1,6 +1,6 @@
 # Pulse
 
-**Festival Pulse** is a BeReal-style moment for festivals and concerts. When the show peaks, every opted-in attendee on site gets the same prompt at the same second, films up to 10 seconds, and the organizer gets the crowd's footage lined up with the stage video. It is built as a module that lives inside an existing festival app, here the NIBIRU app (reference case: Nibiru / Beach, Please!).
+**Festival Pulse** is a BeReal-style moment for festivals and concerts. When the show peaks, every opted-in attendee on site gets the same notification at the same second, films up to 10 seconds, and the organizer gets the crowd's footage lined up with the stage video. It is built as a module that lives inside an existing festival app, here the NIBIRU app (reference case: Nibiru / Beach, Please!).
 
 Built in one day at the HACKSTAGE hackathon, Bucharest, 12 December 2026.
 
@@ -12,8 +12,8 @@ Built in one day at the HACKSTAGE hackathon, Bucharest, 12 December 2026.
 
 ## How it works
 
-1. **The operator fires a moment.** From the web operator panel, by hand or from the setlist, the backend schedules a prompt a few seconds ahead.
-2. **Phones count down together.** Each phone gets the prompt early (push or WebSocket) with an absolute time on a server-synced clock, so all of them hit zero at the same second, whatever their network delay.
+1. **The operator fires a moment.** From the web operator panel, by hand or from the setlist, the backend schedules a notification a few seconds ahead.
+2. **Phones count down together.** Each phone gets the notification early (push or WebSocket) with an absolute time on a server-synced clock, so all of them hit zero at the same second, whatever their network delay.
 3. **Attendees film.** Each phone records up to 10 seconds, keeps the clip on disk and uploads it when the network allows.
 4. **The editor lines it up.** The server checks the clips, and the web editor places every angle on one timeline, in sync with the stage video, ready to cut into a moment.
 
