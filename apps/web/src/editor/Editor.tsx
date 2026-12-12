@@ -2,13 +2,13 @@
 import type {
   Clip, ClipPatchRequest, ClipStatus, PromptDetail, ScheduleResponse, ScheduleSlot, Segment,
 } from '@pulse/shared';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { panelSocket, request } from '../api';
 import { clock, control, heading, Shell, useAccessKey, useServerNow } from '../ui';
 import { ClipGrid } from './ClipGrid';
 import { ClipMonitor, MasterMonitor, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
-import { hourMinute, nightOf, playlistPosition, windowOf, type Range } from './time';
+import { hourMinute, nightOf, playlistPosition, scaled, windowOf, within, type Range } from './time';
 
 type Sort = 'time' | 'brightness' | 'duration';
 
@@ -39,12 +39,14 @@ export function Editor() {
   const [sort, setSort] = useState<Sort>('time');
   const [search, setSearch] = useState('');
   const [selection, setSelection] = useState<Range | null>(null);
+  const [zoom, setZoom] = useState<Range | null>(null);
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [seek, setSeek] = useState<Seek | null>(null);
   const [sync, setSync] = useState(true);
   const [follow, setFollow] = useState<Follow | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [help, setHelp] = useState(false);
 
   const fail = useCallback((e: Error) => setError(e.message), []);
 
@@ -102,11 +104,12 @@ export function Editor() {
   const nightClips = clips.filter((c) => nightOf(c.recordedAt) === night);
   const nightPrompts = prompts.filter((p) => nightOf(p.showAt) === night);
   const stages = [...new Set(nightSlots.map((s) => s.stage))].sort();
-  const view = windowOf([
+  const full = windowOf([
     ...nightSlots.map((s) => ({ from: s.startsAt, to: s.endsAt })),
     ...nightSegments.map((s) => ({ from: s.startedAt, to: s.startedAt + s.durationMs })),
     ...nightClips.map((c) => ({ from: c.recordedAt, to: c.recordedAt + c.durationMs })),
   ]);
+  const view = full && zoom ? zoom : full;
 
   // A key moment's label is the stage it was fired for.
   const stagePrompts = new Set(nightPrompts.filter((p) => p.label === stage).map((p) => p.promptId));
@@ -136,6 +139,11 @@ export function Editor() {
     setSeek((s) => ({ time, id: (s?.id ?? 0) + 1 }));
   }
 
+  function focusClip(clip: Clip) {
+    setFocused(clip.id);
+    jump(clip.recordedAt);
+  }
+
   function seekTimeline(time: number) {
     setSelection(null);
     setArtist('');
@@ -157,6 +165,7 @@ export function Editor() {
     setArtist('');
     setPromptId('');
     setSelection(null);
+    setZoom(null);
     setPlayhead(null);
     setFocused(null);
   }
@@ -173,6 +182,61 @@ export function Editor() {
       fail(e as Error);
     }
   }
+
+  /** Keep or reject the open clip, then move on, as Lightroom's auto-advance does. */
+  async function flag(status: ClipPatchRequest['status']) {
+    const clip = focusedClip;
+    if (!clip) return;
+    try {
+      const updated = await request<Clip>(key, `/clips/${encodeURIComponent(clip.id)}`, { status }, 'PATCH');
+      setClips((list) => upsert(list, updated));
+      setError('');
+      step(1);
+    } catch (e) {
+      fail(e as Error);
+    }
+  }
+
+  function step(by: number) {
+    if (!shown.length) return;
+    const at = shown.findIndex((c) => c.id === focused);
+    const next = shown[at < 0 ? 0 : Math.min(shown.length - 1, Math.max(0, at + by))];
+    if (next && next.id !== focused) focusClip(next);
+  }
+
+  // Read by the key handler, which is set up once.
+  const keys = useRef({ step, flag, setSync, setZoom, view, full, setHelp, setSelection });
+  keys.current = { step, flag, setSync, setZoom, view, full, setHelp, setSelection };
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      const typing = e.target instanceof Element && e.target.closest('input, select, textarea');
+      if (e.ctrlKey || e.metaKey || e.altKey || typing) return;
+      const k = keys.current;
+      const player = (document.getElementById('clip-player') ?? document.getElementById('master-player')) as HTMLVideoElement | null;
+      const zoom = (factor: number) => k.view && k.full && k.setZoom(within(scaled(k.view, factor), k.full));
+      const actions: Record<string, () => void> = {
+        ' ': () => player && (player.paused ? void player.play().catch(() => {}) : player.pause()),
+        ArrowRight: () => k.step(1),
+        ArrowLeft: () => k.step(-1),
+        p: () => void k.flag('kept'),
+        x: () => void k.flag('rejected'),
+        s: () => k.setSync((on) => !on),
+        '=': () => zoom(0.5),
+        '+': () => zoom(0.5),
+        '-': () => zoom(2),
+        '\\': () => k.setZoom(null),
+        '?': () => k.setHelp((on) => !on),
+        Escape: () => { k.setHelp(false); k.setSelection(null); },
+      };
+      const action = actions[e.key.length === 1 ? e.key.toLowerCase() : e.key] ?? actions[e.key];
+      if (!action) return;
+      // Space on a focused button would also click it.
+      e.preventDefault();
+      action();
+    };
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  }, []);
 
   const check = (id: string) =>
     setChecked((set) => {
@@ -228,9 +292,11 @@ export function Editor() {
           />
         </div>
 
-        {view ? (
+        {view && full ? (
           <Timeline
             view={view}
+            full={full}
+            focused={focused}
             stages={stage ? [stage] : stages}
             slots={nightSlots}
             prompts={nightPrompts}
@@ -240,6 +306,8 @@ export function Editor() {
             selection={selection}
             onSeek={seekTimeline}
             onSelect={(range) => { setSelection(range); setArtist(''); }}
+            onZoom={setZoom}
+            onFocus={focusClip}
           />
         ) : (
           <p className="text-muted">Nothing on the timeline yet.</p>
@@ -291,12 +359,16 @@ export function Editor() {
           focused={focused}
           checked={checked}
           onCheck={check}
-          onFocus={(clip) => { setFocused(clip.id); jump(clip.recordedAt); }}
+          onFocus={focusClip}
         />
       </main>
 
+      {help && <Shortcuts onClose={() => setHelp(false)} />}
       <footer className="sticky bottom-0 flex items-center gap-3 border-t border-line bg-panel px-5 py-3">
-        <span className="mr-auto text-muted">{picked.length} selected</span>
+        <span className="text-muted">{picked.length} selected</span>
+        <button type="button" className="mr-auto text-sm text-muted hover:text-ink" onClick={() => setHelp(!help)} aria-expanded={help}>
+          Shortcuts <kbd className="rounded border border-line px-1.5">?</kbd>
+        </button>
         <button
           type="button"
           className="h-11 rounded-full bg-live px-6 text-sm font-bold text-base disabled:opacity-50"
@@ -330,5 +402,36 @@ function Pick(props: { label: string; value: string; onChange: (value: string) =
         {props.children}
       </select>
     </label>
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ['Space', 'Play or pause'],
+  ['← →', 'Previous or next clip'],
+  ['P', 'Keep, then next clip'],
+  ['X', 'Reject, then next clip'],
+  ['S', 'Sync on or off'],
+  ['+  −', 'Zoom the timeline in or out'],
+  ['\\', 'Whole night'],
+  ['Ctrl + wheel', 'Zoom at the pointer'],
+  ['Esc', 'Clear the selection'],
+];
+
+function Shortcuts({ onClose }: { onClose: () => void }) {
+  return (
+    <aside className="fixed bottom-20 left-5 z-20 w-80 rounded-2xl border border-line bg-panel p-4 shadow-2xl" aria-label="Keyboard shortcuts">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className={`${heading} mb-0`}>Shortcuts</h2>
+        <button type="button" className="text-muted hover:text-ink" onClick={onClose} aria-label="Close">✕</button>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+        {SHORTCUTS.map(([keys, what]) => (
+          <div key={keys} className="contents">
+            <dt><kbd className="rounded border border-line px-1.5 py-0.5 text-xs">{keys}</kbd></dt>
+            <dd className="text-muted">{what}</dd>
+          </div>
+        ))}
+      </dl>
+    </aside>
   );
 }
