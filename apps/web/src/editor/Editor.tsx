@@ -423,7 +423,7 @@ export function Editor() {
 
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="mb-2 flex items-center gap-3">
+            <div className="mb-2 flex flex-wrap items-center gap-3">
               <button type="button" onClick={toggleBin} aria-expanded={binOpen} aria-label={binOpen ? 'Collapse the clips' : 'Expand the clips'} className="text-muted hover:text-accent">
                 <span className={`inline-block transition-transform ${binOpen ? 'rotate-90' : ''}`}>▸</span>
               </button>
@@ -441,6 +441,7 @@ export function Editor() {
                   </button>
                 ))}
               </div>
+              <span role="status" className="text-sm text-muted tabular-nums">{picked.length} checked</span>
             </div>
             {bin === 'selected' ? (
               <p className="text-sm text-muted">The clips you work with. Add more from the Library with + or A.</p>
@@ -489,53 +490,52 @@ export function Editor() {
           </div>}
         </div>
 
-        {binOpen && <ClipGrid
-          clips={shown}
-          focused={focused}
-          checked={checked}
-          picks={picks}
-          author={author}
-          empty={bin === 'selected' ? 'Nothing selected yet. In the Library, press + on a clip, or open it and press A.' : undefined}
-          onCheck={check}
-          onPick={togglePick}
-          onFocus={focusClip}
-        />}
+        {binOpen && (
+          <section aria-label="User clips">
+            <ClipGrid
+              clips={shown}
+              focused={focused}
+              checked={checked}
+              picks={picks}
+              author={author}
+              empty={bin === 'selected' ? 'Nothing selected yet. In the Library, press + on a clip, or open it and press A.' : undefined}
+              onCheck={check}
+              onPick={togglePick}
+              onFocus={focusClip}
+            />
+            {picked.length > 0 && (
+              <div role="group" aria-label="Checked clip actions" className="sticky bottom-3 z-10 mt-3 ml-auto flex w-fit flex-wrap justify-end gap-2 drop-shadow-lg">
+                <button
+                  type="button"
+                  className="h-11 rounded-full border border-line bg-panel px-3 sm:px-4 text-sm"
+                  onClick={() => {
+                    setPicked(picked.map((c) => c.id), bin === 'library');
+                    setChecked(new Set());
+                  }}
+                >
+                  {bin === 'library' ? 'Add to Selected' : 'Remove from Selected'}
+                </button>
+                <button
+                  type="button"
+                  className="h-11 rounded-full bg-live px-3 sm:px-6 text-sm font-bold text-base"
+                  onClick={() => mark('kept')}
+                >
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  className="h-11 rounded-full border border-danger bg-panel px-3 sm:px-6 text-sm font-bold text-danger"
+                  onClick={() => mark('rejected')}
+                >
+                  Reject
+                </button>
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       {help && <Help onClose={() => setHelp(false)} />}
-      <footer className="sticky bottom-0 flex items-center gap-3 border-t border-line bg-panel px-5 py-3">
-        <span className="text-muted">{picked.length} checked</span>
-        <button
-          type="button"
-          className="rounded-full border border-line px-4 py-2 text-sm disabled:opacity-50"
-          disabled={!picked.length}
-          onClick={() => {
-            setPicked(picked.map((c) => c.id), bin === 'library');
-            setChecked(new Set());
-          }}
-        >
-          {bin === 'library' ? 'Add to Selected' : 'Remove from Selected'}
-        </button>
-        <button type="button" className="mr-auto text-sm text-muted hover:text-ink" onClick={() => setHelp(!help)} aria-expanded={help}>
-          Help & shortcuts <kbd className="rounded border border-line px-1.5">?</kbd>
-        </button>
-        <button
-          type="button"
-          className="h-11 rounded-full bg-live px-6 text-sm font-bold text-base disabled:opacity-50"
-          disabled={!picked.length}
-          onClick={() => mark('kept')}
-        >
-          Keep
-        </button>
-        <button
-          type="button"
-          className="h-11 rounded-full border border-danger px-6 text-sm font-bold text-danger disabled:opacity-50"
-          disabled={!picked.length}
-          onClick={() => mark('rejected')}
-        >
-          Reject
-        </button>
-      </footer>
     </Shell>
   );
 }
