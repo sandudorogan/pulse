@@ -9,6 +9,7 @@ For hand-in (hackathon rule 5.2). Update it in the same round as a new dependenc
 | Library | Used for | Licence |
 | --- | --- | --- |
 | hono | HTTP and WebSocket server | MIT |
+| @anthropic-ai/sdk | Calling Claude for the clip check | Apache-2.0 |
 | zod | Checking requests | MIT |
 | react, react-dom | Web pages | MIT |
 | hls.js | Playing the master feed | Apache-2.0 |
@@ -38,22 +39,23 @@ The NIBIRU logo (`docs/design/reference/nibiru-logo.svg`, copied into `apps/web/
 | --- | --- |
 | Bun (MIT) | Runtime, package manager, tests, SQLite |
 | SQLite (public domain) | Database |
-| FFmpeg (LGPL/GPL, depending on the build) | Remuxing segments, thumbnails |
+| FFmpeg (LGPL/GPL, depending on the build) | Remuxing segments, thumbnails, clip check |
 | Docker | Running the server |
 | cloudflared (Apache-2.0) | HTTPS tunnel to the server |
 | Firebase Cloud Messaging | Push to Android |
+| Claude API (Anthropic) | The AI clip check |
 | DeepInfra | Hosting the vision model below |
 
 ## AI
 
 ### Tools used to build
 
-- **Claude Code** (Anthropic), as the coding agents described in [team.md](team.md). Commits in the history name Claude models as co-author.
+- **Claude Code** (Anthropic), as the coding agents described in [team.md](team.md). Some commits in the history name Claude models as co-author.
 
 ### AI in the product
 
 - **Qwen3-VL** (`Qwen/Qwen3-VL-235B-A22B-Instruct`, run on DeepInfra): the master app reads a photo of the printed program into a schedule. A person checks the result before it is sent.
-- **Claude** clip check: planned in [tech-spec.md](tech-spec.md), not built yet.
+- **Claude** (`claude-opus-5-5`, Anthropic API): judges three frames of each uploaded clip, only when `ANTHROPIC_API_KEY` is set. The editor shows its answer as an "AI check", and a person can overrule it.
 
 ### What was AI-generated
 
