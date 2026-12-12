@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/*
+!data/.gitkeep
+dist/
+.expo/
+*.tsbuildinfo
+.DS_Store
+# keys and service accounts never go in the repo
+google-services.json
+*service-account*.json
+*.p8
+*.pem
