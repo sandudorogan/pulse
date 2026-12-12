@@ -27,7 +27,7 @@ The build is done when this run works end to end on two Android phones and one i
 | --- | --- |
 | Codebase | One TypeScript repo. All apps share one package of types and rules. |
 | Phones | Expo SDK 58 (React Native 0.88) development builds. Expo Go cannot do push. |
-| Backend | Bun + Hono, SQLite (`bun:sqlite`, WAL), files on local disk. Runs on one Mac. |
+| Backend | Bun + Hono, SQLite (`bun:sqlite`, WAL), files on local disk. Runs in Docker on one server (`apps/server/compose.yaml`). Where this spec says "the Mac" for the backend, it means that server. |
 | Web | One React + Vite app for the operator panel, the editor and the simulation. No native Mac shell. |
 | Countdown | Native on both phones. Android: a notification with the system timer, promoted to a Live Update on Android 16+. iPhone: a Live Activity that the app starts itself when the command arrives. |
 | Delivery | Android: FCM data push, so it works on a locked phone. iPhone: WebSocket only, so the app must be open when the command arrives. Decided 12 Dec. No Apple push, so no paid Apple Developer account. |
@@ -208,7 +208,7 @@ In `.env`, never committed, with a `.env.example` beside it: `PORT`, `PUBLIC_URL
 
 ### Network
 
-- Phones reach the Mac through a Cloudflare quick tunnel (`cloudflared tunnel --url http://localhost:<port>`). It gives an HTTPS address and carries WebSockets.
+- Phones reach the server over HTTPS: a reverse proxy on the Docker host that passes WebSockets, or the compose `tunnel` profile (a Cloudflare quick tunnel).
 - The address changes on each start, so the app's hidden settings screen can change the server address without a rebuild.
 - Phones stay on mobile data or on our own hotspot. Putting phones on the venue Wi-Fi needs the organizers' consent (rule 5.8).
 
@@ -490,7 +490,7 @@ Each one is a short test to run before building on top of it.
 | The model misreads the printed program | Run the photo of a real program through it three times on Saturday afternoon and compare the results. | Fix the rows on the check screen, try another vision model, or load the hand-written schedule JSON. |
 | Two Expo apps in one repo clash over dependencies | Build both apps to a phone during setup. | Give each app its own install, and copy the shared app code into both. |
 | `hls.js` stumbles on phone-made segments | Play 10 remuxed segments in Chrome. | Play the MP4 segments one after another from `GET /segments`. |
-| The tunnel is blocked or slow at the venue | Open the tunnel address from a phone on mobile data in the first hour. | Mac and phones on one hotspot, using the Mac's local address. |
+| The tunnel is blocked or slow at the venue | Open the tunnel address from a phone on mobile data in the first hour. | Server and phones on one hotspot, using the server's local address. |
 
 ## 13. Not in the build
 
@@ -501,7 +501,7 @@ Dual camera, SMPTE timecode, promo collage, heatmap and map view, raffle draw, g
 - **Firebase:** a project with the Android app added, `google-services.json` and a service-account key.
 - **Apple:** an Apple ID signed in to Xcode on the Mac. A free account is enough. Its builds stop working after 7 days, so build the iPhone app on Saturday.
 - **Anthropic:** an API key for the clip check.
-- **On the Mac:** `cloudflared`, `ffmpeg` and `ffprobe`.
+- **On the server:** Docker with Compose, and a clock synced with NTP. The image carries `ffmpeg` and `ffprobe`.
 - **Master iPhone:** a second iPhone on iOS 16.4 or newer, with tripod, power bank and free storage.
 - **DeepInfra:** an account, a scoped token for the vision model with a spending limit, and a photo of a real festival program to test with.
 - **Hand-in (rule 5.2):** `docs/libraries.md` with every library and AI tool used, and a note of what was AI-generated. Keep it up to date while building.
