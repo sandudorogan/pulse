@@ -1,4 +1,4 @@
-import type { ScheduleImportSlot } from '@pulse/shared';
+import type { ScheduleImportSlot, ScheduleSlot } from '@pulse/shared';
 
 const model = 'Qwen/Qwen3-VL-235B-A22B-Instruct';
 const time = { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' };
@@ -91,4 +91,24 @@ export async function readProgram(token: string, image: string): Promise<Schedul
   const [choice] = choices;
   if (choice?.finish_reason === 'length') throw new Error('DeepInfra cut the schedule short.');
   return parseProgram(JSON.parse(choice?.message?.content ?? 'null'));
+}
+
+const eventClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+function localTime(ms: number, night: string) {
+  const parts = Object.fromEntries(eventClock.formatToParts(ms).map(p => [p.type, p.value]));
+  const date = Date.UTC(+parts.year, +parts.month - 1, +parts.day);
+  return { day: (date - Date.parse(night)) / 86400000, time: `${parts.hour}:${parts.minute}` };
+}
+
+export function savedSlot({ night, stage, artist, startsAt, endsAt, endGuessed }: ScheduleSlot): ScheduleImportSlot {
+  const start = localTime(startsAt, night);
+  const end = localTime(endsAt, night);
+  return {
+    stage, artist, endGuessed, startDay: start.day, startsAt: start.time,
+    endDay: end.day, endsAt: startsAt === endsAt ? '' : end.time,
+  };
 }

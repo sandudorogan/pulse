@@ -50,6 +50,8 @@ function useSchedule() {
   return slots;
 }
 
+const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+
 function time(ms: number) {
   return new Date(ms).toTimeString().slice(0, 5);
 }
@@ -58,6 +60,10 @@ export default function Timeline({ now, children }: { now: number; children: Rea
   const { top, bottom } = useSafeAreaInsets();
   const slots = useSchedule();
   const clips = useClips();
+  function eventFor(clip: QueuedClip) {
+    const active = slots.filter(s => s.startsAt <= clip.recordedAt && clip.recordedAt < s.endsAt);
+    return active.length === 1 ? active[0] : active.find(s => s.stage === clip.label);
+  }
   const rows = [
     ...slots.map((slot) => ({ key: 'slot-' + slot.id, at: slot.startsAt, slot })),
     ...clips.map((clip) => ({ key: 'clip-' + clip.id, at: clip.recordedAt, clip })),
@@ -71,14 +77,16 @@ export default function Timeline({ now, children }: { now: number; children: Rea
       ListHeaderComponent={
         <View style={{ gap: space.gap, marginBottom: space.gap }}>
           {children}
-          <Text style={s.title}>Tonight</Text>
+          <Text style={s.title}>Timeline</Text>
           {!slots.length && !clips.length && <Text style={s.dim}>The timetable shows up here once the organisers publish it.</Text>}
         </View>
       }
       renderItem={({ item, index }) => (
         <View>
+          {(index === 0 || day.format(item.at) !== day.format(rows[index - 1].at)) &&
+            <Text style={[s.dim, { marginBottom: space.sm }]}>{day.format(item.at)}</Text>}
           {'slot' in item ? <Slot slot={item.slot} active={item.at <= now && now < item.slot.endsAt} />
-            : 'clip' in item ? <Clip clip={item.clip} />
+            : 'clip' in item ? <Clip clip={item.clip} event={eventFor(item.clip)} />
             : <View style={[s.row, { paddingLeft: space.gap }]}>
                 <Stamp at={now} />
                 <Text style={[styles.title, { color: color.accent }]}>Now</Text>
@@ -96,7 +104,7 @@ function Stamp({ at, end, guessed }: { at: number; end?: number; guessed?: boole
     <View style={styles.stamp}>
       <View style={[styles.dot, end != null && { backgroundColor: color.text }]} />
       <Text style={styles.time}>
-        {time(at)}{end != null && `–${time(end)}`}{guessed && ' ?'}
+        {time(at)}{end != null && `–${day.format(at) === day.format(end) ? '' : day.format(end) + ' '}${time(end)}`}{guessed && ' ?'}
       </Text>
     </View>
   );
@@ -114,7 +122,7 @@ function Slot({ slot, active }: { slot: ScheduleSlot; active: boolean }) {
   );
 }
 
-function Clip({ clip }: { clip: QueuedClip }) {
+function Clip({ clip, event }: { clip: QueuedClip; event?: ScheduleSlot }) {
   const { fileUri, durationMs, label } = clip;
   const [frame, setFrame] = useState<VideoThumbnail>();
 
@@ -140,12 +148,13 @@ function Clip({ clip }: { clip: QueuedClip }) {
   }, [fileUri, durationMs]);
 
   const seconds = Math.round(durationMs / 1000);
+  const title = event?.artist ?? label;
   return (
-    <View style={styles.clip} accessible accessibilityLabel={`Video ${label}, ${seconds} seconds`}>
+    <View style={styles.clip} accessible accessibilityLabel={`Video ${title}, ${seconds} seconds`}>
       {frame && <Image source={frame} style={StyleSheet.absoluteFill} />}
       <Stamp at={clip.recordedAt} />
       <View style={s.row}>
-        {!!label && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{label}</Text>}
+        {!!title && <Text style={[styles.caption, styles.title]} numberOfLines={1}>{title}</Text>}
         <Text style={[styles.caption, styles.duration]}>{clip.late && 'Late · '}0:{String(seconds).padStart(2, '0')}</Text>
       </View>
     </View>

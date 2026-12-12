@@ -128,6 +128,7 @@ export function openPrompt(promptId: string): void {
 }
 
 export async function ack(promptId: string, type: 'received' | 'opened'): Promise<void> {
+  if (promptId.startsWith('test-')) return;
   try {
     await api.ack(promptId, { deviceId: getState().deviceId, type, at: serverNow(getState().clockOffsetMs) });
   } catch (e) {

@@ -1,11 +1,11 @@
-import type { ScheduleImportRequest, ScheduleImportResponse, ScheduleImportSlot as Slot } from '@pulse/shared';
+import type { ScheduleImportRequest, ScheduleImportResponse, ScheduleResponse, ScheduleImportSlot as Slot } from '@pulse/shared';
 import { ProgramScan } from './ProgramScan';
 import { CameraView } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { request, type Settings } from './lib/api';
-import { readProgram, validSlot } from './lib/program';
+import { readProgram, savedSlot, validSlot } from './lib/program';
 import { Badge, Field, PrimaryButton, SecondaryButton } from './Controls';
 import { colors, gap, styles as s } from './lib/theme';
 
@@ -28,6 +28,20 @@ export function Schedule({ settings }: { settings: Settings }) {
   const [editing, edit] = useState<number>();
   const [result, report] = useState<ScheduleImportResponse>();
 
+  const capturing = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    request<ScheduleResponse>(settings, `/schedule?night=${settings.night}`).then(rows => {
+      if (!active || capturing.current || !rows.length) return;
+      setSlots(rows.map(savedSlot));
+      report({ stored: rows.length, rejected: [] });
+    }).catch(() => {
+      if (active && !capturing.current) fail('Could not load the saved schedule.');
+    });
+    return () => { active = false; };
+  }, [settings]);
+
   function retake() {
     fail('');
     setReady(false);
@@ -37,6 +51,7 @@ export function Schedule({ settings }: { settings: Settings }) {
   }
 
   async function scan() {
+    capturing.current = true;
     setBusy(true);
     fail('');
     let image = photo;
@@ -66,7 +81,7 @@ export function Schedule({ settings }: { settings: Settings }) {
     }
   }
 
-  if (!settings.token) return <Text style={s.body}>Add a scoped DeepInfra token in Settings.</Text>;
+  if (!settings.token && !slots.length) return <Text style={s.body}>Add a scoped DeepInfra token in Settings.</Text>;
   if (busy && photo) return <ProgramScan photo={photo} />;
   if (busy && slots.length) return <Text style={s.body}>Sending to Mac…</Text>;
   if (editing !== undefined) return <Editor night={settings.night} slot={slots[editing]} cancel={() => edit(undefined)} save={slot => {
@@ -93,15 +108,14 @@ export function Schedule({ settings }: { settings: Settings }) {
   });
   return <View style={s.panel}>
     {!!error && <Text style={s.error}>{error}</Text>}
-    {result && <Text style={s.title}>{result.stored} stored · {result.rejected.length} rejected</Text>}
+    {result && <Text style={s.subtitle}>{result.stored} stored{result.rejected.length ? ` · ${result.rejected.length} rejected` : ' on server'}</Text>}
     <ScrollView contentContainerStyle={[s.list, { paddingBottom: 96 }]}>
-      {result?.rejected.map(({ index, reason }) =>
-        <Text key={index} style={s.error}>{slots[index]?.artist} · {reason.replace(/!/g, '')} · Tap the row to edit.</Text>)}
       {!!slots.length && <Text style={s.label}>Tap an event to edit it. “?” marks an estimated end time.</Text>}
       {[...stages].map(([stage, indices]) => <View key={stage}>
         <Text style={[s.subtitle, { marginBottom: gap }]}>{stage}</Text>
         {indices.map((index, position) => {
           const slot = slots[index];
+          const rejection = result?.rejected.find(row => row.index === index);
           const overnight = slot.endDay !== slot.startDay;
           return <View key={index}>
             {position > 0 && <View style={styles.line} />}
@@ -121,6 +135,7 @@ export function Schedule({ settings }: { settings: Settings }) {
                 </Text>
               </View>
               <Text style={s.title}>{slot.artist}</Text>
+              {rejection && <Text style={s.error}>{rejection.reason}</Text>}
             </Pressable>
           </View>;
         })}
@@ -131,7 +146,7 @@ export function Schedule({ settings }: { settings: Settings }) {
         <Text style={s.buttonText}>Retake</Text>
       </Pressable>
       {photo ? <PrimaryButton floating title="Try again" onPress={scan} /> :
-        <PrimaryButton floating title="Send to Mac" disabled={!!result} onPress={send} />}
+        <PrimaryButton floating title={!result ? 'Send to Mac' : result.rejected.length ? 'Retry send' : 'Sent'} disabled={result?.rejected.length === 0} onPress={send} />}
     </View>
   </View>;
 }

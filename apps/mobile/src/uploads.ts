@@ -95,7 +95,7 @@ async function uploadOne(c: QueuedClip) {
   update(c.id, { state: 'uploading' });
   const fields: ClipUploadFields = {
     id: c.id,
-    promptId: c.promptId,
+    promptId: c.promptId.startsWith('test-') ? '' : c.promptId,
     deviceId: getState().deviceId,
     recordedAt: String(c.recordedAt),
     durationMs: String(c.durationMs),
@@ -138,6 +138,11 @@ let started = false;
 export function startUploads(): void {
   if (started) return;
   started = true;
+  for (const clip of clips) {
+    if (clip.state === 'rejected' && clip.promptId.startsWith('test-') && clip.error?.includes('unknown prompt or device')) {
+      update(clip.id, { promptId: '', state: 'waiting', nextTryAt: 0, error: null });
+    }
+  }
   void runQueue();
   AppState.addEventListener('change', (s) => { if (s === 'active') void runQueue(); });
 }

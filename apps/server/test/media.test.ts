@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type {
   ActivePromptResponse, Clip, PromptDetail, ScheduleImportResponse, ScheduleSlot, Segment,
 } from '@pulse/shared';
-import { parseProgram } from '../../master/src/lib/program';
+import { parseProgram, savedSlot } from '../../master/src/lib/program';
 import { startServer, type RunningServer } from '../src/server';
 
 const KEY = 'test-key';
@@ -177,6 +177,7 @@ describe('schedule import', () => {
     expect(slots.filter(s => s.endGuessed).map(s => s.endsAt)).toEqual(['09:30', '10:00']);
     expect(await importNight(slots)).toEqual({ stored: 9, rejected: [] });
     const stored = await get<ScheduleSlot[]>('/schedule');
+    expect(stored.map(savedSlot)).toEqual(slots);
     const times = (name: string) => {
       const row = stored.find(s => s.artist === name)!;
       return [row.startsAt, row.endsAt].map(t => new Date(t).toISOString().slice(5, 16));

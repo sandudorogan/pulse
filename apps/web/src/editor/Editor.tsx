@@ -2,14 +2,14 @@
 import type {
   Clip, ClipPatchRequest, ClipStatus, PromptDetail, ScheduleResponse, ScheduleSlot, Segment,
 } from '@pulse/shared';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { panelSocket, request } from '../api';
 import { clock, control, heading, Shell, useAccessKey, useServerNow } from '../ui';
 import { AddStageVideo } from './AddStageVideo';
 import { ClipGrid } from './ClipGrid';
 import { ClipMonitor, MasterMonitor, type Follow, type Seek } from './Monitors';
 import { Timeline } from './Timeline';
-import { hourMinute, nightOf, playlistPosition, scaled, windowOf, within, type Range } from './time';
+import { clipStage, hourMinute, nightOf, playlistPosition, scaled, windowOf, within, type Range } from './time';
 
 type Sort = 'time' | 'brightness' | 'duration';
 
@@ -98,19 +98,21 @@ export function Editor() {
     );
   }, [key, load]);
 
-  const nights = [...new Set([
-    ...slots.map((s) => s.night),
-    ...segments.map((s) => nightOf(s.startedAt)),
-    ...clips.map((c) => nightOf(c.recordedAt)),
-  ])].sort();
-  // Until one is picked, show the latest night that has anything filmed.
-  const filmed = [...segments.map((s) => s.startedAt), ...clips.map((c) => c.recordedAt)];
-  const night = nightChoice || (filmed.length ? nightOf(Math.max(...filmed)) : (nights.at(-1) ?? ''));
+  const eventNight = useMemo(() => {
+    const cache = new Map<number, string>();
+    return (ms: number) => {
+      if (!cache.has(ms)) cache.set(ms, nightOf(ms, slots));
+      return cache.get(ms)!;
+    };
+  }, [slots]);
+  const filmed = [...segments.map(s => s.startedAt), ...clips.map(c => c.recordedAt)];
+  const nights = [...new Set([...slots.map(s => s.night), ...filmed.map(eventNight)])].sort();
+  const night = nightChoice || (filmed.length ? eventNight(Math.max(...filmed)) : (nights.at(-1) ?? ''));
 
   const nightSlots = slots.filter((s) => s.night === night);
-  const nightSegments = segments.filter((s) => nightOf(s.startedAt) === night);
-  const nightClips = clips.filter((c) => nightOf(c.recordedAt) === night);
-  const nightPrompts = prompts.filter((p) => nightOf(p.showAt) === night);
+  const nightSegments = segments.filter((s) => eventNight(s.startedAt) === night);
+  const nightClips = clips.filter((c) => eventNight(c.recordedAt) === night);
+  const nightPrompts = prompts.filter((p) => eventNight(p.showAt) === night);
   const stages = [...new Set(nightSlots.map((s) => s.stage))].sort();
   const full = windowOf([
     ...nightSlots.map((s) => ({ from: s.startsAt, to: s.endsAt })),
@@ -119,10 +121,10 @@ export function Editor() {
   ]);
   const view = full && zoom ? zoom : full;
 
-  // A key moment's label is the stage it was fired for.
-  const stagePrompts = new Set(nightPrompts.filter((p) => p.label === stage).map((p) => p.promptId));
-  const scoped = nightClips.filter(
-    (c) => (!stage || stagePrompts.has(c.promptId)) && (!promptId || c.promptId === promptId),
+  const labels = new Map(nightPrompts.map(p => [p.promptId, p.label]));
+  const scoped = nightClips.filter(c =>
+    (!promptId || c.promptId === promptId) &&
+    (!stage || clipStage(c.recordedAt, labels.get(c.promptId), nightSlots) === stage),
   );
   const words = search.trim().toLowerCase();
   // The clips section shows what the timeline shows: the selection, else the zoomed window.
@@ -327,7 +329,7 @@ export function Editor() {
           <Pick label="Night" value={night} onChange={pickNight}>
             {nights.map((n) => <option key={n} value={n}>{n}</option>)}
           </Pick>
-          <Pick label="Stage" value={stage} onChange={(v) => { setStage(v); setArtist(''); }}>
+          <Pick label="Stage" value={stage} onChange={(v) => { setStage(v); setArtist(''); setSelection(null); }}>
             <option value="">All</option>
             {stages.map((s) => <option key={s} value={s}>{s}</option>)}
           </Pick>

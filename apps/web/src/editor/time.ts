@@ -1,18 +1,30 @@
 // Where things sit in time: festival nights, the visible window, the live playlist.
-import type { Segment } from '@pulse/shared';
+import type { ScheduleSlot, Segment } from '@pulse/shared';
 
 export interface Range {
   from: number;
   to: number;
 }
 
-const HALF_DAY = 12 * 3600_000;
-const two = (n: number) => String(n).padStart(2, '0');
+type Slot = Pick<ScheduleSlot, 'night' | 'stage' | 'startsAt' | 'endsAt'>;
 
-/** A night runs noon to noon, so a 01:00 set belongs to the evening before. */
-export function nightOf(ms: number): string {
-  const d = new Date(ms - HALF_DAY);
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const festivalDate = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+});
+
+export function nightOf(ms: number, slots: Slot[]) {
+  const event = slots.find(s => s.startsAt <= ms && ms < s.endsAt);
+  if (event) return event.night;
+  const { year, month, day, hour } = Object.fromEntries(festivalDate.formatToParts(ms).map(p => [p.type, Number(p.value)]));
+  const date = Date.UTC(year, month - 1, day - (hour < 12 ? 1 : 0));
+  return new Date(date).toISOString().slice(0, 10);
+}
+
+/** Infer a stage from the recording time only when the schedule is unambiguous. */
+export function clipStage(ms: number, label: string | undefined, slots: Slot[]) {
+  if (label && slots.some(s => s.stage === label)) return label;
+  const active = new Set(slots.filter(s => s.startsAt <= ms && ms < s.endsAt).map(s => s.stage));
+  return active.size === 1 ? [...active][0] : undefined;
 }
 
 export const hourMinute = (ms: number) =>
