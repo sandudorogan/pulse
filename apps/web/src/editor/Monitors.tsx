@@ -23,9 +23,10 @@ const DRIFT_SECONDS = 0.3;
 function Screen({ title, badge, note, children }: { title: string; badge?: ReactNode; note?: ReactNode; children: ReactNode }) {
   return (
     <figure className="relative min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
-      <figcaption className="flex items-center justify-between gap-3 px-3 py-2 text-xs font-semibold uppercase tracking-widest text-muted">
-        {title}
-        {badge}
+      {/* One fixed height, so both monitors' bars and pictures line up whatever their buttons. */}
+      <figcaption className="flex h-11 items-center justify-between gap-3 px-3 text-xs font-semibold uppercase tracking-widest text-muted">
+        <span className="min-w-0 truncate">{title}</span>
+        <span className="flex shrink-0 items-center gap-3 whitespace-nowrap">{badge}</span>
       </figcaption>
       {/* Fixed 16:9 frame: a vertical phone clip fits inside it instead of setting the height. */}
       <div className="relative grid aspect-video place-items-center overflow-hidden bg-black">{children}</div>
