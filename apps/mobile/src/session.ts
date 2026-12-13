@@ -1,6 +1,6 @@
 // Connection to the server: clock sync, device record, WebSocket, prompts.
 import { AppState, Platform } from 'react-native';
-import { EventEmitter } from 'expo';
+import { EventEmitter, requireOptionalNativeModule } from 'expo';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
@@ -13,6 +13,10 @@ import { endSystemCountdown, startSystemCountdown } from './countdown';
 export const api = new PulseApi(() => ({ baseUrl: getState().settings.serverUrl, key: getState().settings.key }));
 
 export const scheduleEvents = new EventEmitter<{ schedule: (slots: ScheduleSlot[]) => void }>();
+
+const backgroundPrompt = Platform.OS === 'ios'
+  ? requireOptionalNativeModule<{ begin(): Promise<void>; finish(): Promise<void> }>('PulsePrompt')
+  : null;
 
 const socket = new PhoneSocket(
   () => ({ baseUrl: getState().settings.serverUrl, key: getState().settings.key }),
@@ -122,7 +126,8 @@ export function handlePrompt(prompt: PromptMessage, via: 'ws' | 'active'): void 
           identifier: prompt.promptId,
           content: { title: prompt.label, body: 'Tap to film', sound: 'default' },
           trigger: null,
-        }).catch((e) => console.warn('Prompt notification failed', e));
+        }).catch((e) => console.warn('Prompt notification failed', e))
+          .finally(() => backgroundPrompt?.finish());
       } else {
         startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs), true);
       }
@@ -185,6 +190,7 @@ export function startSession(): () => void {
   void ensureAndroidChannel().catch(() => {});
   void connect();
   const sub = AppState.addEventListener('change', (st) => {
+    if (st === 'background' && getState().joined && socket.connected) void backgroundPrompt?.begin();
     if (st === 'active') {
       socket.restart();
       void checkActivePrompt();

@@ -1,5 +1,8 @@
 {
-  "platforms": ["android"],
+  "platforms": ["android", "apple"],
+  "apple": {
+    "modules": ["PulsePromptModule"]
+  },
   "android": {
     "modules": ["expo.modules.pulsecountdown.PulseCountdownModule"]
   }

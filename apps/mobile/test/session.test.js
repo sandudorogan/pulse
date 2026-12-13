@@ -2,13 +2,14 @@ import { beforeEach, expect, mock, test } from 'bun:test';
 
 const Platform = { OS: 'ios' };
 const AppState = { currentState: 'active' };
+const finish = mock();
 const push = mock();
 const countdown = mock();
 const notify = mock(async () => 'key');
 const dismiss = mock(async () => {});
 let state;
 mock.module('react-native', () => ({ Platform, AppState }));
-mock.module('expo', () => ({ EventEmitter: class {} }));
+mock.module('expo', () => ({ EventEmitter: class {}, requireOptionalNativeModule: () => ({ finish }) }));
 mock.module('expo-router', () => ({ router: { push } }));
 mock.module('expo-haptics', () => ({ notificationAsync: async () => {}, NotificationFeedbackType: {} }));
 mock.module('expo-notifications', () => ({
@@ -30,11 +31,13 @@ beforeEach(() => {
   AppState.currentState = 'active';
 });
 
-test('iPhone alerts once in the background and opens once on return', () => {
+test('iPhone alerts once in the background and opens once on return', async () => {
   AppState.currentState = 'background';
   handlePrompt(prompt, 'ws');
   handlePrompt(prompt, 'ws');
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(notify).toHaveBeenCalledTimes(1);
+  expect(finish).toHaveBeenCalledTimes(1);
   expect(push).not.toHaveBeenCalled();
   expect(countdown).not.toHaveBeenCalled();
   AppState.currentState = 'active';
