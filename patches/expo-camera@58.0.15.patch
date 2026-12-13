@@ -266,7 +266,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..7c705c13ad1c61970fccf999031b0bf1905a4fa0
 --- /dev/null
 +++ b/ios/Current/PersistentRecording.swift
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,127 @@
 +import AVFoundation
 +import ExpoModulesCore
 +
@@ -366,19 +366,32 @@ index 0000000000000000000000000000000000000000..7c705c13ad1c61970fccf999031b0bf1
 +
 +  func finish() {
 +    guard start != nil, writer.status == .writing else {
++      fail()
 +      writer.cancelWriting()
-+      promise.reject(CameraRecordingFailedException())
 +      return
 +    }
 +    video.markAsFinished()
 +    audio?.markAsFinished()
-+    writer.finishWriting { [writer, promise] in
++    writer.finishWriting { [self] in
 +      if writer.status == .completed {
 +        promise.resolve(["uri": writer.outputURL.absoluteString])
 +      } else {
-+        promise.reject(CameraRecordingFailedException())
++        fail()
 +      }
 +    }
++  }
++
++  // Pulse: say why, or a failed take looks like nothing happened.
++  private func fail() {
++    let reason: String
++    if let e = writer.error as NSError? {
++      let under = (e.userInfo[NSUnderlyingErrorKey] as? NSError).map { " / \($0.domain) \($0.code)" } ?? ""
++      reason = "\(e.domain) \(e.code)\(under): \(e.localizedDescription)"
++    } else {
++      reason = start == nil ? "no camera frames arrived" : "writer status \(writer.status.rawValue)"
++    }
++    NSLog("PulseRecording failed: %@", reason)
++    promise.reject("ERR_CAMERA_RECORDING", reason)
 +  }
 +}
 diff --git a/src/Camera.types.ts b/src/Camera.types.ts

@@ -187,6 +187,8 @@ export default function PromptScreen() {
     } catch (e) {
       console.warn('recordAsync failed', e);
       setRecording(false);
+      setToast(`Couldn't save the video. ${e instanceof Error ? e.message : String(e)}`);
+      setTimeout(() => setToast(null), 6000);
     }
   }
 
