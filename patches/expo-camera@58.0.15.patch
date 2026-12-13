@@ -266,7 +266,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..7c705c13ad1c61970fccf999031b0bf1905a4fa0
 --- /dev/null
 +++ b/ios/Current/PersistentRecording.swift
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,164 @@
 +import AVFoundation
 +import ExpoModulesCore
 +
@@ -360,7 +360,8 @@ index 0000000000000000000000000000000000000000..7c705c13ad1c61970fccf999031b0bf1
 +      start = time
 +    }
 +    guard let start, time >= start, writer.status == .writing,
-+          let input = isVideo ? video : audio, input.isReadyForMoreMediaData else { return }
++          let input = isVideo ? video : audio, input.isReadyForMoreMediaData,
++          let sample = isVideo ? sample : mono(sample) else { return }
 +    input.append(sample)
 +  }
 +
@@ -393,6 +394,42 @@ index 0000000000000000000000000000000000000000..7c705c13ad1c61970fccf999031b0bf1
 +    NSLog("PulseRecording failed: %@", reason)
 +    promise.reject("ERR_CAMERA_RECORDING", reason)
 +  }
++}
++
++// Pulse: iPhone 16 mics send 4 channels with no layout, and AAC cannot map those to mono
++// (the first append fails with -12780 and takes the writer down). Keep the first channel.
++private func mono(_ sample: CMSampleBuffer) -> CMSampleBuffer? {
++  guard let format = CMSampleBufferGetFormatDescription(sample),
++        var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
++        asbd.mFormatID == kAudioFormatLinearPCM, asbd.mChannelsPerFrame > 2,
++        asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0,
++        let block = CMSampleBufferGetDataBuffer(sample) else { return sample }
++  let frames = CMSampleBufferGetNumSamples(sample)
++  let width = Int(asbd.mBitsPerChannel / 8), stride = Int(asbd.mBytesPerFrame)
++  var src = [UInt8](repeating: 0, count: CMBlockBufferGetDataLength(block))
++  CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: src.count, destination: &src)
++  var out: CMBlockBuffer?
++  CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: frames * width, blockAllocator: nil,
++    customBlockSource: nil, offsetToData: 0, dataLength: frames * width, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &out)
++  var dst: UnsafeMutablePointer<CChar>?
++  guard let out, CMBlockBufferGetDataPointer(out, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: nil, dataPointerOut: &dst) == noErr,
++        let dst else { return nil }
++  src.withUnsafeBytes { s in
++    for i in 0..<frames { memcpy(dst + i * width, s.baseAddress! + i * stride, width) }
++  }
++  asbd.mChannelsPerFrame = 1
++  asbd.mBytesPerFrame = UInt32(width)
++  asbd.mBytesPerPacket = UInt32(width)
++  var layout = AudioChannelLayout()
++  layout.mChannelLayoutTag = kAudioChannelLayoutTag_Mono
++  var monoFormat: CMAudioFormatDescription?
++  CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: MemoryLayout<AudioChannelLayout>.size, layout: &layout,
++    magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &monoFormat)
++  var result: CMSampleBuffer?
++  guard let monoFormat else { return nil }
++  CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: out, formatDescription: monoFormat, sampleCount: frames,
++    presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(sample), packetDescriptions: nil, sampleBufferOut: &result)
++  return result
 +}
 diff --git a/src/Camera.types.ts b/src/Camera.types.ts
 index 0345aec1806325d3fa760079146bec838780c122..93644223aab1e10d6d474f2ec988b58142c9e294 100644
