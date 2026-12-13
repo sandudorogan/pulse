@@ -6,6 +6,7 @@
     "typecheck": "bun run --filter '*' typecheck"
   },
   "patchedDependencies": {
-    "expo-camera@58.0.15": "patches/expo-camera@58.0.15.patch"
+    "expo-camera@58.0.15": "patches/expo-camera@58.0.15.patch",
+    "expo-widgets@58.0.33": "patches/expo-widgets@58.0.33.patch"
   }
 }

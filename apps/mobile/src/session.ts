@@ -8,6 +8,7 @@ import type { PromptMessage, ScheduleSlot, ServerToPhone } from '@pulse/shared';
 import { ANDROID_CHANNEL_ID } from '@pulse/shared';
 import { PhoneSocket, PulseApi, serverNow, syncClock, withDeviceTimes } from '@pulse/app-kit';
 import { getState, setState } from './state';
+import { prepareCountdown, cancelWaiting, updateCountdown } from '../widgets';
 import { endSystemCountdown, startSystemCountdown } from './countdown';
 
 export const api = new PulseApi(() => ({ baseUrl: getState().settings.serverUrl, key: getState().settings.key }));
@@ -121,19 +122,23 @@ export function handlePrompt(prompt: PromptMessage, via: 'ws' | 'active'): void 
     if (open) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
     if (via === 'ws' && !open) {
       if (Platform.OS === 'ios') {
-        // iOS can still deliver a socket message briefly after leaving Pulse.
-        void Notifications.scheduleNotificationAsync({
-          identifier: prompt.promptId,
-          content: { title: prompt.label, body: 'Tap to film', sound: 'default' },
-          trigger: null,
-        }).catch((e) => console.warn('Prompt notification failed', e))
+        void updateCountdown(withDeviceTimes(prompt, s.clockOffsetMs))
+          .catch(() => false)
+          .then(updated => {
+            if (!updated) return Notifications.scheduleNotificationAsync({
+              identifier: prompt.promptId,
+              content: { title: prompt.label, body: 'Tap to film', sound: 'default' },
+              trigger: null,
+            });
+          })
+          .catch(e => console.warn('Prompt notification failed', e))
           .finally(() => backgroundPrompt?.finish());
       } else {
         startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs), true);
       }
     }
   }
-  // Start the Live Activity and camera only once the iPhone app is active.
+  // Keep the camera closed until Pulse is active.
   if (Platform.OS === 'ios' && !open) return;
   // Open the Prompt screen by itself once per prompt. Every reconnect and every return to the app
   // brings the prompt again; reopening it each time pushed the user to film over and over after they
@@ -190,8 +195,10 @@ export function startSession(): () => void {
   void ensureAndroidChannel().catch(() => {});
   void connect();
   const sub = AppState.addEventListener('change', (st) => {
+    if (Platform.OS === 'ios' && st === 'inactive' && getState().joined && socket.connected) prepareCountdown();
     if (st === 'background' && getState().joined && socket.connected) void backgroundPrompt?.begin();
     if (st === 'active') {
+      if (Platform.OS === 'ios') cancelWaiting();
       socket.restart();
       void checkActivePrompt();
     }

@@ -3,6 +3,13 @@ import { beforeEach, expect, mock, test } from 'bun:test';
 const Platform = { OS: 'ios' };
 const AppState = { currentState: 'active' };
 const finish = mock();
+const update = mock(async () => {});
+const activity = { getId: () => 'waiting', update };
+let instances = [];
+mock.module('../widgets/PulseCountdown', () => ({ default: {
+  start: () => { instances = [activity]; return activity; },
+  getInstances: () => instances,
+} }));
 const push = mock();
 const countdown = mock();
 const notify = mock(async () => 'key');
@@ -20,15 +27,30 @@ mock.module('../src/state', () => ({
   getState: () => state, setState: patch => { state = { ...state, ...patch }; },
 }));
 
+const { prepareCountdown } = await import('../widgets');
 const { handlePrompt, closeOpenPrompt } = await import('../src/session');
 const prompt = { promptId: 'test-key', label: 'Stage', showAt: Date.now() + 15000, expiresAt: Date.now() + 60000 };
 
 beforeEach(() => {
   mock.clearAllMocks();
+  instances = [];
   closeOpenPrompt(prompt.promptId);
   state = { joined: true, filmed: [], autoOpened: [], clockOffsetMs: 100 };
   Platform.OS = 'ios';
   AppState.currentState = 'active';
+});
+
+test('iPhone updates the waiting Live Activity without a static alert or camera', async () => {
+  prepareCountdown();
+  AppState.currentState = 'background';
+  handlePrompt(prompt, 'ws');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({
+    promptId: prompt.promptId, showAtDevice: prompt.showAt - 100,
+  }), new Date(prompt.expiresAt - 100));
+  expect(notify).not.toHaveBeenCalled();
+  expect(push).not.toHaveBeenCalled();
+  expect(finish).toHaveBeenCalledTimes(1);
 });
 
 test('iPhone alerts once in the background and opens once on return', async () => {

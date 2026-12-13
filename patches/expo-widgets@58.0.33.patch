@@ -1,0 +1,30 @@
+diff --git a/ios/LiveActivity.swift b/ios/LiveActivity.swift
+--- a/ios/LiveActivity.swift
++++ b/ios/LiveActivity.swift
+@@ -20,3 +20,6 @@
+     let newState = LiveActivityAttributes.ContentState(name: name, props: props)
+-    await activity.update(ActivityContent(state: newState, staleDate: staleDate))
++    let alert = name == "PulseCountdown"
++      ? AlertConfiguration(title: "Pulse", body: "Tap to film", sound: .default)
++      : nil
++    await activity.update(ActivityContent(state: newState, staleDate: staleDate), alertConfiguration: alert)
+   }
+diff --git a/ios/LiveActivityFactory.swift b/ios/LiveActivityFactory.swift
+--- a/ios/LiveActivityFactory.swift
++++ b/ios/LiveActivityFactory.swift
+@@ -26,6 +26,14 @@
+         content: .init(state: initialState, staleDate: staleDate),
+         pushType: LiveActivityFactory.pushNotificationsEnabled ? .token : nil
+       )
++      // Remove the waiting card before iOS suspends Pulse, unless a prompt replaced it.
++      if name == "PulseCountdown", url == nil, let staleDate {
++        Task {
++          try await Task.sleep(for: .seconds(max(0, staleDate.timeIntervalSinceNow)))
++          guard activity.content.state == initialState else { return }
++          await activity.end(nil, dismissalPolicy: .immediate)
++        }
++      }
+-
++
+       let instance = LiveActivity(id: activity.id, name: name)
+       instance.observePushTokenUpdates(for: activity, pushNotificationsEnabled: LiveActivityFactory.pushNotificationsEnabled)
