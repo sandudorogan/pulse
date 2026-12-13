@@ -146,8 +146,9 @@ One Pulse card sits between the header and "Nibiru Events":
 1. Heading **Join Festival Pulse**.
 2. Two lines: "Now and then your phone counts down. Film up to 10 seconds with everyone else and you're in the raffle."
 3. Three rows with icon, name and reason: Notifications, Camera, Microphone. Each gets a `success` check once granted.
-4. Primary **Join now →**.
-5. Caption: consent to use your clips, with a link to the raffle rules.
+4. Before joining, one line in `textDim` above the button: "Nibiru and its artists may use your clips in promotional materials."
+5. Primary **Join now →**.
+6. Caption: "By joining you agree to this and accept the raffle rules."
 
 If a permission is refused: that row turns `danger`, and the button becomes **Open settings**. On Android 16+, an extra secondary button offers live updates; it can be skipped.
 

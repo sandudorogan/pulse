@@ -80,6 +80,11 @@ export default function JoinSheet({ onClose }: { onClose: () => void }) {
             </View>
           );
         })}
+        {!joined && (
+          <Text style={[s.body, { color: color.textDim, marginTop: space.md }]}>
+            Nibiru and its artists may use your clips in promotional materials.
+          </Text>
+        )}
         {error && <Text style={[s.dim, { color: color.danger, marginTop: space.sm }]}>{error}</Text>}
         <View style={{ gap: space.gap, marginTop: 20 }}>
           {joined ? (
@@ -98,7 +103,7 @@ export default function JoinSheet({ onClose }: { onClose: () => void }) {
         </View>
         {!joined && (
           <Text style={[s.dim, { fontSize: theme.font.caption, textAlign: 'center', marginTop: space.gap }]}>
-            By joining you let us use your clips and accept the raffle rules.
+            By joining you agree to this and accept the raffle rules.
           </Text>
         )}
       </View>
