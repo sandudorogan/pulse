@@ -10,6 +10,8 @@ Built in one day at the HACKSTAGE hackathon, Bucharest, 12 December 2026.
 
 [Watch the demo (MP4, 62 s)](docs/demo/Pulse-demo.mp4). The soundtrack is generic; the footage is real.
 
+[Watch the narrated walkthrough (MP4, 4 min 36 s, 720p)](docs/demo/Pulse-walkthrough-720p.mp4): joining and consent, the clock sync, the Master panel, filming, My clips, the editor, analytics and the batch plan, with the 62 s demo at the end.
+
 [Pitch deck (PowerPoint, 12 slides)](docs/demo/Pulse-deck.pptx): the problem, how it works, the live test, analytics, scale and infrastructure, and the backlog.
 
 ## How it works
