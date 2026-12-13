@@ -111,20 +111,33 @@ export function handlePrompt(prompt: PromptMessage, via: 'ws' | 'active'): void 
   if (serverNow(s.clockOffsetMs) > prompt.expiresAt) return;
   const isNew = s.lastPrompt?.promptId !== prompt.promptId;
   setState({ lastPrompt: prompt });
+  const open = AppState.currentState === 'active';
   if (isNew) {
     void ack(prompt.promptId, 'received');
-    const open = AppState.currentState === 'active';
-    // iPhone: the Live Activity. Android in the background: the notification and its buzzes, at once.
-    // The push brings the same prompt, but it can arrive late or not at all; a buzz with nothing
-    // on screen was all the user got then. Whichever comes second updates the same notification.
-    if (via === 'ws' && Platform.OS === 'ios') startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs));
-    else if (via === 'ws' && !open) startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs), true);
     if (open) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    if (via === 'ws' && !open) {
+      if (Platform.OS === 'ios') {
+        // iOS can still deliver a socket message briefly after leaving Pulse.
+        void Notifications.scheduleNotificationAsync({
+          identifier: prompt.promptId,
+          content: { title: prompt.label, body: 'Tap to film', sound: 'default' },
+          trigger: null,
+        }).catch((e) => console.warn('Prompt notification failed', e));
+      } else {
+        startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs), true);
+      }
+    }
   }
+  // Start the Live Activity and camera only once the iPhone app is active.
+  if (Platform.OS === 'ios' && !open) return;
   // Open the Prompt screen by itself once per prompt. Every reconnect and every return to the app
   // brings the prompt again; reopening it each time pushed the user to film over and over after they
   // had left it. After the first time it waits on the Pulse card and in the notification.
   if (s.autoOpened.includes(prompt.promptId)) return;
+  if (Platform.OS === 'ios') {
+    startSystemCountdown(withDeviceTimes(prompt, s.clockOffsetMs));
+    if (!isNew) void Notifications.dismissNotificationAsync(prompt.promptId).catch(() => {});
+  }
   setState({ autoOpened: [...s.autoOpened.slice(-49), prompt.promptId] });
   openPrompt(prompt.promptId);
 }
