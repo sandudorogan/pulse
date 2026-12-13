@@ -14,6 +14,8 @@ Built in one day at the HACKSTAGE hackathon, Bucharest, 12 December 2026.
 
 [Pitch deck (PowerPoint, 12 slides)](docs/demo/Pulse-deck.pptx): the problem, how it works, the live test, analytics, scale and infrastructure, and the backlog.
 
+[Product presentation (PDF, 19 slides)](docs/demo/Pulse-product-presentation.pdf): each step with real app screens, the rules that respect the crowd, what is real and what is simulated, and how it is built. The same walkthrough plays in the browser at <https://vladalex98.github.io/pulse/>.
+
 ## How it works
 
 1. **The operator fires a moment.** From the web operator panel, by hand or from the setlist, the backend schedules a notification a few seconds ahead.
